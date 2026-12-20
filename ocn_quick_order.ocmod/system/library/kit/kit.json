@@ -15,7 +15,7 @@
         "admin/language/ru-ru/kit/version.php": "412b6f70f74d48ec15ea53792ddd9034f9e470823a51e597973844772e26748e",
         "admin/model/kit/settings_history.php": "0d54d956706f53a83af8187a610b2d76492403c481ea955d4459a38887b4e775",
         "admin/model/kit/setup.php": "51e63b9273681e3caa545e43190221d1cbd62c618f2433fa15fb2b75cf53097b",
-        "admin/model/kit/update.php": "6ff1fbe30b4416d4a8e79dc57f98c0ec169a5b6b6088560d3ae4e04322a91b3c",
+        "admin/model/kit/update.php": "8eb48df67b179fdc0c8f1367f1be6be91b9781137fc8754f439943088de9c9d8",
         "admin/model/kit/version.php": "f9f47d0ebc05a6039a61b28478092d4a435eb1c8379b78aeaca91ae26f8b2b92",
         "admin/view/javascript/kit/preview-panel.js": "fb67009a6f011592ccc2f779a5a2230d36e7df633acef66fe8e0d82895b67b2d",
         "admin/view/javascript/kit/settings-history.js": "a1be8a70e6ad466b13a2048e25e5085c4df1372b90739c22817c97c85cc14f61",
@@ -26,6 +26,6 @@
         "admin/view/template/kit/version.twig": "629eed96b456b98511b979f59c5d7307b604400f3f2309319a799104e7602deb",
         "system/library/kit/package.php": "0fd6fa7399fe590c1a19c518fc2a5e5d18ce42a9398a8ccc46e94f76a391220e",
         "system/library/kit/release.php": "61e7a845e7e8285972b013804a6bd6da89b8a1d036af9cafc90faacee15c69e6",
-        "system/library/kit/version.php": "e7b8f250ae7459af60fde985e37a2194b5a8ea06f77b06a0b1e7ca4cfe15821b"
+        "system/library/kit/version.php": "765f4d0e9190b4310d2006582282febb22f19a37294f2f27f65571807ed02459"
     }
 }
