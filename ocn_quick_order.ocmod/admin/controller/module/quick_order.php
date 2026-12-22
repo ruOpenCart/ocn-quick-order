@@ -218,6 +218,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->load->model('extension/ocn_quick_order/quick_order');
 		$model = $this->model_extension_ocn_quick_order_quick_order;
 		$errors = $model->validate($settings, $id);
+		if (!empty($post['purge']) && ($post['ocn_risk_ack'] ?? '') !== '1') {
+			$errors['warning'] = $this->language->get('confirm_purge');
+		}
 
 		if ($errors) {
 			$this->response->setOutput(json_encode(['error' => $errors]));

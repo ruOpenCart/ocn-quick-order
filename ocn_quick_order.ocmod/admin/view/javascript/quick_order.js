@@ -97,6 +97,10 @@
       return
     }
     const body = new FormData(form)
+    if (purge.checked) {
+      if (!purge.dataset.purge || !window.ocnRiskText || !window.confirm(purge.dataset.purge + '\n\n' + window.ocnRiskText)) return
+      body.set('ocn_risk_ack', '1')
+    }
     const close = event.submitter?.name === 'close'
     if (close) body.set('close', '1')
     saving = true

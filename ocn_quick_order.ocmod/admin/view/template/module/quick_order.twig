@@ -67,7 +67,7 @@
             <legend>{{ entry_data }}</legend>
             <label class="form-check">
               <input type="hidden" name="purge" value="0"/>
-              <input type="checkbox" class="form-check-input" name="purge" id="input-purge" value="1" data-purge{% if purge %} checked{% endif %} aria-describedby="help-purge"/>
+              <input type="checkbox" class="form-check-input" name="purge" id="input-purge" value="1" data-purge="{{ confirm_purge|e }}"{% if purge %} checked{% endif %} aria-describedby="help-purge"/>
               {{ entry_purge }}
             </label>
             <div id="help-purge" class="form-text">{{ help_purge }} {{ text_log_total|format(log_total) }}</div>

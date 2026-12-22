@@ -43,5 +43,6 @@ $_['text_ocn_menu'] = 'Quick order';
 $_['text_privacy_default'] = 'Consent page from OCN Privacy';
 $_['entry_data'] = 'Data when the module is removed';
 $_['entry_purge'] = 'Delete the request log together with the module';
+$_['confirm_purge'] = 'Enable deletion on uninstall? Uninstalling the module will erase the request log used to prevent duplicate submissions across all stores. Orders will remain.';
 $_['help_purge'] = 'By default removing the module keeps the orders, the "Awaiting callback" status and the request log. The log holds only hashes of phone numbers and IP addresses and order numbers, and it prevents repeated submissions. Tick this to erase the log. Orders are not affected.';
 $_['text_log_total'] = 'Entries in the log: %d.';

@@ -29,12 +29,13 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	public function purge(): bool {
 		$this->load->model('setting/setting');
 
-		return (bool)$this->model_setting_setting->getValue('ocn_quick_order_data_purge');
+		// Ignore the old purge flag until the administrator opts in with the new warning.
+		return (bool)$this->model_setting_setting->getValue('ocn_quick_order_data_purge_on_uninstall');
 	}
 
 	public function setPurge(bool $purge): void {
 		$this->load->model('setting/setting');
-		$this->model_setting_setting->editSetting('ocn_quick_order_data', ['ocn_quick_order_data_purge' => (int)$purge]);
+		$this->model_setting_setting->editSetting('ocn_quick_order_data', ['ocn_quick_order_data_purge_on_uninstall' => (int)$purge]);
 	}
 
 	public function logTotal(): int {
