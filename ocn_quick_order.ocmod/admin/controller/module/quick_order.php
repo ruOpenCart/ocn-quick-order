@@ -145,6 +145,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->load->model('extension/ocn_quick_order/kit/version');
 		$data['version_panel'] = $this->model_extension_ocn_quick_order_kit_version->panel(self::ROUTE);
 
+		$data['ocn_notice'] = (require DIR_EXTENSION . 'ocn_quick_order/system/library/kit/notice.php')((string)$this->config->get('config_language_admin'));
 		$data['header'] = $this->load->controller('common/header');
 		$data['column_left'] = $this->load->controller('common/column_left');
 		$data['footer'] = $this->load->controller('common/footer');

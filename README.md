@@ -1,5 +1,13 @@
 # OCN: Быстрый заказ для OpenCart 4.1
 
+> **Вы используете это ПО на свой страх и риск. Автор не несёт никакой ответственности**
+>
+> При очистке можно потерять заявки покупателей и контактные данные. Сначала проверьте действие на тестовом магазине. Применяйте изменения в действующем магазине, только если понимаете последствия. Перед опасной операцией сделайте независимую резервную копию файлов и базы данных.
+>
+> **You use this software at your own risk. The author accepts no liability whatsoever.**
+>
+> Clearing data can remove customer requests and contact details. Test the action on a test store first. Proceed on a live store only if you understand the consequences. Make an independent backup of the files and database before any destructive action.
+
 [Версия 1.0.0](CHANGELOG.md) · OpenCart 4.1.0.4 · PHP от 8.1 · `ocn_quick_order.ocmod.zip`
 
 Кнопка «Купить в один клик» в карточке товара. Покупатель выбирает опции и количество, оставляет имя и телефон, соглашается на обработку персональных данных. В «Продажи → Заказы» появляется заказ с одним товаром в статусе «Ожидает звонка». Менеджер звонит, согласует доставку и оплату и переводит заказ в обработку. Скрипт и стили подключает сам модуль, без jQuery и Bootstrap JS: диалог — штатный `<dialog>`.
