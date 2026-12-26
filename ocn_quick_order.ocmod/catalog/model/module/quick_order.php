@@ -195,10 +195,12 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 		if ($total <= 0 || $total >= 100000000000) throw new DomainException('checkout');
 		$totals[] = $this->totalRow('total', $this->language->get('text_quick_total'), $total);
+		// OpenCart multiplies the saved tax by the quantity. A fixed rate applies
+		// once per line, so save the tax of the line divided by the quantity.
 		$line = [
 			'product_id' => $id, 'master_id' => (int)$product['master_id'], 'name' => $product['name'], 'model' => $product['model'],
 			'quantity' => $quantity, 'option' => $options, 'price' => $price, 'total' => $subtotal,
-			'tax' => $this->tax->getTax($price, $taxId), 'reward' => (int)$product['reward'] * $quantity
+			'tax' => $this->tax->getTax($subtotal, $taxId) / $quantity, 'reward' => (int)$product['reward'] * $quantity
 		];
 		$currency = $context['currency'];
 		$signature = $this->sign([$token, $context['status'], $group, $line, $totals, $context['code'], $currency['code'], $currency['value']]);
