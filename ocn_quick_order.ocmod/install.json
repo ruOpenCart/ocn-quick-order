@@ -2,8 +2,8 @@
   "name": "OCN: Quick Order",
   "description": "Кнопка «Купить в один клик»: заказ одного товара с выбранными опциями по имени и телефону, подтверждает менеджер. Работает со штатной темой и с AI Simple, без jQuery.",
   "code": "ocn_quick_order",
-  "version": "1.0.1-beta.2",
-  "ocn_schema": {"format": 1, "from": ["1.0.0", "1.0.1-beta.1"], "tables": []},
+  "version": "1.0.1",
+  "ocn_schema": {"format": 1, "from": ["1.0.0", "1.0.1-beta.1", "1.0.1-beta.2"], "tables": []},
   "author": "OCN",
   "link": "https://github.com/ruOpenCart/ocn-quick-order",
   "compatibility": {

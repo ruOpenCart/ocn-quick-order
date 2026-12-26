@@ -10,7 +10,7 @@
 >
 > Clearing data can remove customer requests and contact details. Test the action on a test store first. Proceed on a live store only if you understand the consequences. Make an independent backup of the files and database before any destructive action.
 
-[Версия 1.0.0](CHANGELOG.md) · OpenCart 4.1.0.4 · PHP от 8.1 · `ocn_quick_order.ocmod.zip`
+[Версия 1.0.1](CHANGELOG.md) · OpenCart 4.1.0.4 · PHP от 8.1 · `ocn_quick_order.ocmod.zip`
 
 Кнопка «Купить в один клик» в карточке товара. Покупатель выбирает опции и количество, оставляет имя и телефон, соглашается на обработку персональных данных. В «Продажи → Заказы» появляется заказ с одним товаром в статусе «Ожидает звонка». Менеджер звонит, согласует доставку и оплату и переводит заказ в обработку. Скрипт и стили подключает сам модуль, без jQuery и Bootstrap JS: диалог — штатный `<dialog>`.
 
