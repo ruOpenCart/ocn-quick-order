@@ -139,7 +139,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		'{quantity}', '{total}', '{comment}', '{callback_time}', '{link}'
 	];
 
-	private function validateManager(array $settings): array {
+	public function validateManager(array $settings): array {
 		$errors = [];
 		$enabled = $settings['module_quick_order_manager_status'] ?? '0';
 		$emails = $settings['module_quick_order_manager_emails'] ?? '';

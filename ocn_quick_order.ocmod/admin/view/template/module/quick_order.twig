@@ -103,7 +103,9 @@
             </fieldset>
           {% endfor %}
         </section>
-        <section role="tabpanel" id="quick_order-manager" aria-labelledby="quick_order-tab-manager" hidden>
+        <section role="tabpanel" id="quick_order-manager" aria-labelledby="quick_order-tab-manager" hidden
+                 {% if manager_preview_url %}data-manager-preview-url="{{ manager_preview_url|e }}" data-preview-url-error="{{ error_manager_url|e }}"
+                 data-preview-loading="{{ text_manager_preview_loading|e }}" data-preview-ready="{{ text_manager_preview_ready|e }}" data-preview-error="{{ error_manager_preview|e }}"{% endif %}>
           <div>
             <label class="form-check form-switch">
               <input type="hidden" name="module_quick_order_manager_status" value="0"/>
@@ -131,10 +133,25 @@
           </div>
           {% for code, label in {'ru-ru': text_manager_ru, 'en-gb': text_manager_en} %}
             <div>
-              <label class="form-label" for="input-manager-{{ code }}">{{ label }}</label>
+              <label class="form-label" id="label-manager-{{ code }}" for="input-manager-{{ code }}">{{ label }}</label>
               <textarea id="input-manager-{{ code }}" name="module_quick_order_manager_templates[{{ code }}]" class="form-control" rows="5" lang="{{ code }}" maxlength="4000"
                         data-manager="manager_template_{{ code }}" aria-describedby="help-manager-templates" aria-errormessage="error-manager-{{ code }}">{{ manager_templates[code]|default('')|e }}</textarea>
               <div class="invalid-feedback" id="error-manager-{{ code }}"></div>
+              {% if manager_preview_url %}
+                <div class="quick_order-mail" data-manager-preview="{{ code }}">
+                  <button type="button" class="btn btn-outline-primary" id="button-preview-{{ code }}" aria-controls="mail-preview-{{ code }}"
+                          aria-labelledby="button-preview-{{ code }} label-manager-{{ code }}" aria-describedby="mail-hint-{{ code }}">
+                    <i class="fa-regular fa-envelope" aria-hidden="true"></i> {{ button_manager_preview }}
+                  </button>
+                  <div class="form-text" id="mail-hint-{{ code }}">{{ help_manager_preview }}</div>
+                  <div role="status" aria-atomic="true" data-mail-status></div>
+                  <div id="mail-preview-{{ code }}" class="quick_order-mail-result" role="region" tabindex="0" aria-labelledby="label-manager-{{ code }}" hidden>
+                    <div class="form-text">{{ text_manager_preview_subject }}</div>
+                    <strong lang="{{ code }}" data-mail-subject></strong>
+                    <div lang="{{ code }}" data-mail-body></div>
+                  </div>
+                </div>
+              {% endif %}
             </div>
           {% endfor %}
         </section>

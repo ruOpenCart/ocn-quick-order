@@ -183,4 +183,49 @@ namespace {
 	] as [$key,$bad]) {
 		verify((bool)$editor->validate(['module_quick_order_manager_' . $key=>$bad] + $valid, 0), "reject invalid $key");
 	}
+
+	require "$package/admin/controller/module/quick_order.php";
+	$r->set('model_extension_ocn_quick_order_quick_order', $editor);
+	$controller = new Opencart\Admin\Controller\Extension\OcnQuickOrder\Module\QuickOrder($r);
+	$admin = new class {
+		public array $get = ['store_id'=>'0','user_token'=>'test'];
+		public array $post = [], $server = ['REQUEST_METHOD'=>'POST'], $headers = [];
+		public bool $modify = true;
+		public array $result = [];
+		public function language($route) {}
+		public function model($route) {}
+		public function hasPermission($type, $route) { return $type === 'access' || $this->modify; }
+		public function addHeader($header) { $this->headers[] = $header; }
+		public function setOutput($output) { $this->result = json_decode($output, true, 512, JSON_THROW_ON_ERROR); }
+	};
+	foreach (['user','request','response','load'] as $key) $r->set($key, $admin);
+	$s->data['user_token'] = 'test';
+	$draft = static function ($code, $template = '', $url = '') use ($admin, $controller) {
+		$admin->post = compact('code','template','url');
+		$admin->result = [];
+		$controller->previewMail();
+		return $admin->result;
+	};
+	$admin->modify = false;
+	verify(is_string($draft('en-gb')['error']), 'read-only access rejected');
+	$admin->modify = true;
+	$admin->get['user_token'] = 'invalid';
+	verify(isset($draft('en-gb')['error']), 'wrong session token rejected');
+	$admin->get['user_token'] = 'test';
+	$admin->server['REQUEST_METHOD'] = 'GET';
+	verify(isset($draft('ru-ru')['error']), 'preview requires POST');
+	$admin->server['REQUEST_METHOD'] = 'POST';
+	verify(isset($draft('../en-gb')['error']) && isset($draft(['ru-ru'])['error']), 'only supported languages');
+	verify(isset($draft('ru-ru', ['bad'])['error']) && isset($draft('ru-ru', '{bad}')['error']), 'validate draft type and placeholders');
+	verify(isset($draft('en-gb',str_repeat('x',4001))['error']), 'reject too long draft');
+	verify(isset($draft('en-gb','{link}','https://example.test/index.php?user_token=bad')['error']), 'reject unsafe URL');
+	$en = $draft('en-gb');
+	$ru = $draft('ru-ru');
+	verify(str_contains($en['subject'],'Quick order #123') && str_contains($en['body'],'Store pickup'), 'default English preview');
+	verify(str_contains($ru['subject'],'Быстрый заказ №123') && str_contains($ru['body'],'Самовывоз'), 'default Russian preview');
+	$body = $draft('ru-ru', "  {name} &amp; {quantity}\r\n{options} {link} ")['body'];
+	verify($body === "Анна & 2\nРазмер — M", 'same normalization as save, link omitted');
+	$body = $draft('en-gb', implode(' ', $editor::MANAGER_TAGS), 'https://shop.example.test/admin/index.php')['body'];
+	verify(!str_contains($body,'{') && str_contains($body,'quick_order_id=123') && !str_contains($body,'token'), 'all placeholders and link');
+	verify(in_array('Cache-Control: no-store', $admin->headers) && !Capture::$messages, 'no cache or mail');
 }

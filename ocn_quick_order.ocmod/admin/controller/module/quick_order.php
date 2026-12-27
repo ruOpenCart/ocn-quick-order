@@ -2,6 +2,7 @@
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
 use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
 
 /**
@@ -121,6 +122,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			['text' => $this->language->get('text_extension'), 'href' => $data['back']],
 			['text' => $this->language->get('heading_title'), 'href' => $this->url->link(self::ROUTE, $query)]
 		];
+		$data['manager_preview_url'] = $this->user->hasPermission('modify', self::ROUTE)
+			? $this->url->link(self::ROUTE . '.previewMail', $query, true) : '';
 		$data['save'] = $this->url->link(self::ROUTE . '.save', $query);
 		$data['settings_history_url'] = $this->url->link(self::ROUTE . '.settingsHistory', $query);
 
@@ -172,7 +175,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput($this->load->view(self::ROUTE, $data));
 	}
 
-	private function allowed(): bool {
+	private function allowed(bool $plainError = false): bool {
 		$this->load->language(self::ROUTE);
 		$this->response->addHeader('Content-Type: application/json');
 		$this->response->addHeader('Cache-Control: no-store');
@@ -181,12 +184,56 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		if (($this->request->server['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($token) || !$token
 			|| !hash_equals($this->session->data['user_token'] ?? '', $token)
 			|| !$this->user->hasPermission('access', self::ROUTE) || !$this->user->hasPermission('modify', self::ROUTE)) {
-			$this->response->setOutput(json_encode(['error' => ['warning' => $this->language->get('error_permission')]]));
+			$this->response->setOutput(json_encode(['error' => $plainError ? $this->language->get('error_permission') : ['warning' => $this->language->get('error_permission')]]));
 
 			return false;
 		}
 
 		return true;
+	}
+
+	/** Use the same normalization for unsaved drafts and the stored template. */
+	private function templateText(string $body): string {
+		$text = html_entity_decode($body, ENT_QUOTES, 'UTF-8');
+		return trim(str_replace(["\r\n", "\r"], "\n", $text));
+	}
+
+	public function previewMail(): void {
+		if (!$this->allowed(true)) return;
+
+		$post = $this->request->post;
+		$code = $post['code'] ?? '';
+		$template = $post['template'] ?? null;
+		$url = $post['url'] ?? '';
+		if ($this->storeId() < 0) {
+			$result = ['error' => $this->language->get('error_store')];
+		} elseif (!in_array($code, ['ru-ru', 'en-gb'], true) || !is_string($template)) {
+			$result = ['error' => $this->language->get('error_manager_template')];
+		} else {
+			$settings = [
+				'module_quick_order_manager_templates' => [$code => $this->templateText($template)],
+				'module_quick_order_manager_url' => is_string($url) ? trim($url) : $url
+			];
+			$this->load->model('extension/ocn_quick_order/quick_order');
+			$errors = $this->model_extension_ocn_quick_order_quick_order->validateManager($settings);
+			$result = $errors ? ['error' => reset($errors)] : $this->sampleMail($code, $settings);
+		}
+		$this->response->setOutput(json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+	}
+
+	private function sampleMail(string $code, array $settings): array {
+		// Only the two allowed language files of this package. Never load a customer or a real order.
+		$_ = [];
+		require dirname(__DIR__, 3) . '/catalog/language/' . $code . '/module/quick_order.php';
+		$ru = $code === 'ru-ru';
+		$preview = [
+			'name' => $ru ? 'Футболка' : 'T-shirt', 'quantity' => 2, 'total' => $ru ? '2 400 ₽' : '$30.00',
+			'options' => [['name' => $ru ? 'Размер' : 'Size', 'value' => 'M']]
+		];
+		$values = ['email' => 'demo@example.test', 'callback_time' => '15:00–17:00',
+			'comment' => $ru ? 'Самовывоз' : 'Store pickup'];
+		return Manager::render($_['text_manager_subject'], $_['text_manager_body'], $ru ? 'Демо-магазин' : 'Demo store',
+			123, $settings, $code, $preview, $ru ? 'Анна' : 'Anna', '+1 202 555 0142', $values);
 	}
 
 	public function settingsHistory(): void {
@@ -234,8 +281,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		if (is_array($templates)) {
 			foreach ($templates as $code => $body) {
 				if (is_string($body)) {
-					$text = html_entity_decode($body, ENT_QUOTES, 'UTF-8');
-					$templates[$code] = trim(str_replace(["\r\n", "\r"], "\n", $text));
+					$templates[$code] = $this->templateText($body);
 				}
 			}
 		}

@@ -75,6 +75,23 @@
 #quick_order-editor #error-fields { scroll-margin-top: 6rem; }
 .quick_order-preview-fields { display: grid; gap: 16px; }
 .quick_order-preview-fields [data-preview-field="comment"] i { height: 84px; }
+.quick_order-mail { margin-top: .625rem; }
+.quick_order-mail .btn { min-height: 44px; white-space: normal; }
+.quick_order-mail-result {
+  margin-top: .75rem;
+  padding: .875rem;
+  border: 1px solid var(--quick_order-border);
+  border-radius: .625rem;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 6rem;
+}
+.quick_order-mail-result .form-text { margin-top: 0; }
+.quick_order-mail-result [data-mail-body] {
+  white-space: pre-wrap;
+  border-top: 1px solid var(--quick_order-border);
+  padding-top: .75rem;
+  margin-top: .75rem;
+}
 
 @media (max-width: 680px) {
   .quick_order-actions { position: static; }

@@ -20,14 +20,14 @@ class Manager extends \Opencart\System\Engine\Model {
 		}
 	}
 
-	public function notify(int $orderId, array $settings, string $code, array $preview, string $name, string $telephone, array $values): void {
-		$emails = explode(',', $settings['module_quick_order_manager_emails'] ?? '');
+	/** Format plain text only. Neither the transport nor the order database is accessed here. */
+	public static function render(string $subjectFormat, string $defaultBody, string $store, int $orderId,
+		array $settings, string $code, array $preview, string $name, string $telephone, array $values): array {
 		$url = $settings['module_quick_order_manager_url'] ?? '';
 		$link = '';
 		if (self::validUrl($url)) {
 			$link = $url . '?route=common/login&quick_order_id=' . $orderId;
 		}
-		$store = html_entity_decode((string)$this->config->get('config_name'), ENT_QUOTES, 'UTF-8');
 		$options = [];
 		foreach ($preview['options'] as $option) $options[] = $option['name'] . ' — ' . $option['value'];
 		$tokens = [
@@ -40,8 +40,17 @@ class Manager extends \Opencart\System\Engine\Model {
 		}
 		$locale = $code === 'ru-ru' ? 'ru-ru' : 'en-gb';
 		$template = $settings['module_quick_order_manager_templates'][$locale] ?? '';
-		$subject = strtr($this->language->get('text_manager_subject'), $tokens);
-		$body = trim(strtr($template !== '' ? $template : $this->language->get('text_manager_body'), $tokens));
+		$subject = strtr($subjectFormat, $tokens);
+		$body = trim(strtr($template !== '' ? $template : $defaultBody, $tokens));
+		if ($body === '' || $body === '0') $body = $subject . "\n" . $body;
+		return compact('subject', 'body');
+	}
+
+	public function notify(int $orderId, array $settings, string $code, array $preview, string $name, string $telephone, array $values): void {
+		$emails = explode(',', $settings['module_quick_order_manager_emails'] ?? '');
+		$store = html_entity_decode((string)$this->config->get('config_name'), ENT_QUOTES, 'UTF-8');
+		$message = self::render($this->language->get('text_manager_subject'), $this->language->get('text_manager_body'),
+			$store, $orderId, $settings, $code, $preview, $name, $telephone, $values);
 		$config = $this->config;
 		$engine = (string)$config->get('config_mail_engine');
 		$transport = ['parameter' => $config->get('config_mail_parameter')];
@@ -69,8 +78,8 @@ class Manager extends \Opencart\System\Engine\Model {
 				$mail->setTo($address);
 				$mail->setFrom($config->get('config_email'));
 				$mail->setSender($store);
-				$mail->setSubject($subject);
-				$mail->setText($body !== '' && $body !== '0' ? $body : $subject . "\n" . $body);
+				$mail->setSubject($message['subject']);
+				$mail->setText($message['body']);
 				$sent = $mail->send();
 			} catch (Throwable $error) {
 				$sent = false;

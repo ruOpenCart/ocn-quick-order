@@ -63,6 +63,78 @@
   const managerStatus = form.querySelector('#input-manager-status')
   const managerEmails = form.querySelector('[data-manager="manager_emails"]')
   const managerFields = [...form.querySelectorAll('[data-manager]')]
+  const managerPanel = form.querySelector('#quick_order-manager')
+  const managerUrl = form.querySelector('[data-manager="manager_url"]')
+
+  for (const box of managerPanel.querySelectorAll('[data-manager-preview]')) {
+    const labels = managerPanel.dataset
+    const code = box.dataset.managerPreview
+    const template = document.getElementById('input-manager-' + code)
+    const button = box.querySelector('button')
+    const result = box.querySelector('[role="region"]')
+    const note = box.querySelector('[data-mail-status]')
+    const subject = box.querySelector('[data-mail-subject]')
+    const body = box.querySelector('[data-mail-body]')
+    let pending
+
+    function clearPreview() {
+      pending?.abort()
+      pending = null
+      button.removeAttribute('aria-disabled')
+      result.hidden = true
+      subject.textContent = body.textContent = note.textContent = ''
+      note.className = ''
+    }
+
+    function previewError(message) {
+      note.className = 'alert alert-danger mt-2 mb-0'
+      note.textContent = message
+    }
+
+    template.addEventListener('input', clearPreview)
+    managerUrl.addEventListener('input', clearPreview)
+    button.addEventListener('click', async () => {
+      if (pending || saving || !labels.managerPreviewUrl) return
+      clearPreview()
+      const url = managerUrl.value.trim()
+      const draft = template.value
+      if (/[?#@]/.test(url)) return previewError(labels.previewUrlError)
+      const data = new FormData()
+      data.set('code', code)
+      data.set('template', draft)
+      data.set('url', url)
+      const controller = new AbortController()
+      pending = controller
+      const timeout = setTimeout(() => controller.abort(), 15000)
+      button.setAttribute('aria-disabled', 'true')
+      note.textContent = labels.previewLoading
+      try {
+        const response = await fetch(labels.managerPreviewUrl.replace(/&amp;/g, '&'), {
+          method: 'POST', body: data, signal: controller.signal, mode: 'same-origin', redirect: 'error',
+          headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        const mail = await response.json()
+        if (pending !== controller) return
+        if (draft !== template.value || url !== managerUrl.value.trim()) return clearPreview()
+        if (typeof mail?.error === 'string' && mail.error) return previewError(mail.error)
+        if (!response.ok || typeof mail?.subject !== 'string' || typeof mail?.body !== 'string') throw new Error()
+        subject.textContent = mail.subject
+        body.textContent = mail.body
+        result.hidden = false
+        note.className = 'visually-hidden'
+        note.textContent = labels.previewReady
+      } catch {
+        if (pending === controller) previewError(labels.previewError)
+      } finally {
+        clearTimeout(timeout)
+        if (pending === controller) {
+          pending = null
+          button.removeAttribute('aria-disabled')
+        }
+      }
+    })
+  }
+
   const protectionFields = [...form.querySelectorAll('[data-protection]')]
   const captcha = form.querySelector('#input-captcha')
   const retention = form.querySelector('#input-retention_days')
