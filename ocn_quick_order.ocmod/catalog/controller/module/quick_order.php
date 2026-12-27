@@ -29,6 +29,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			if (($this->request->server['REQUEST_METHOD'] ?? '') !== 'POST') throw new DomainException('warning');
 			$this->load->model(self::ROUTE);
 			$json = $this->model_extension_ocn_quick_order_module_quick_order->process($this->request->post, $submit);
+			if (!empty($json['retryable'])) $json['error']['warning'] = $this->language->get('text_retry');
 			if (isset($json['order_id'])) $json['success'] = $this->language->get('text_success');
 		} catch (DomainException $e) {
 			$key = $e->getMessage();
@@ -38,6 +39,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			// SQL exceptions can contain contact details and session credentials.
 			$this->log->write('Quick order failed: ' . $error::class);
 			$json = ['error' => ['warning' => $this->language->get('error_warning')]];
+			if ($submit) $json['retryable'] = true;
 		}
 		$this->response->addHeader('Content-Type: application/json; charset=utf-8');
 		$this->response->addHeader('Cache-Control: private, no-store');

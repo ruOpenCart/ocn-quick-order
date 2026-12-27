@@ -45,6 +45,10 @@
     <p class="ocn-quick-order-note"><i class="fa-solid fa-phone" aria-hidden="true"></i> <span>{{ text_manager }}</span></p>
     <button type="submit" id="button-qo-submit" class="btn btn-primary btn-lg ocn-quick-order-submit" disabled><i class="fa-solid fa-check" aria-hidden="true"></i> {{ button_submit }}</button>
   </form>
+  <div class="ocn-quick-order-recovery" data-qo-recovery hidden>
+    <p id="qo-retry-message" role="alert" class="mb-0">{{ text_retry }}</p>
+    <button type="button" class="btn btn-primary btn-lg" data-qo-retry aria-describedby="qo-retry-message">{{ button_retry }}</button>
+  </div>
   <div class="ocn-quick-order-success" role="status" data-qo-success tabindex="-1" hidden>
     <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
     <strong>{{ text_order_id }} <span data-qo-order></span></strong>

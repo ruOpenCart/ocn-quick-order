@@ -49,7 +49,7 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
 .ocn-quick-order-dialog h2 { font-size: 1.25rem; margin: 0; font-weight: 700; }
 .ocn-quick-order-dialog .btn { min-height: 44px; white-space: normal; }
 .ocn-quick-order-close { min-width: 44px; }
-.ocn-quick-order-form, .ocn-quick-order-success {
+.ocn-quick-order-form, .ocn-quick-order-success, .ocn-quick-order-recovery {
   display: grid;
   gap: 1rem;
   padding: var(--qo-pad);

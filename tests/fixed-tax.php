@@ -86,7 +86,11 @@ foreach ([[40, 1, 123.2], [40, 2, 244.4], [40, 3, 365.6], [40, 7, 850.4], [33, 3
 }
 $log = trim((string)shell_exec("docker exec $project-web-1 cat /var/www/html/system/storage/logs/error.log"));
 // A quick order has no payment method yet, and the OpenCart invoice reads its name without a check.
-$log = array_values(array_filter(explode("\n", $log), static fn($row) => $row !== '' && !preg_match('#Undefined array key "name" in \S+/admin/controller/sale/order\.php#', $row)));
+$log = array_values(array_filter(explode("\n", $log), static fn($row) => $row !== '' && !preg_match('#Undefined array key "name" in .+/admin/controller/sale/order\.php\b#', str_replace('\\', '/', $row))));
 check(!$log, 'no other errors in error.log', array_slice($log, 0, 3));
+// Optional second HTTP worker on the same disposable database for simultaneous requests.
+if (!$failed && isset($argv[3])) {
+	require __DIR__ . '/reliability.php';
+}
 echo "=== OK $passed, FAIL $failed\n";
 exit($failed ? 1 : 0);

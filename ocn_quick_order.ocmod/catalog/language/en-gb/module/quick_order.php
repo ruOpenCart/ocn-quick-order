@@ -2,6 +2,8 @@
 $_['button_quick_order'] = 'Buy in one click';
 $_['heading_title'] = 'Quick order';
 $_['button_submit'] = 'Place order';
+$_['button_retry'] = 'Retry submission';
+$_['text_retry'] = 'We could not confirm your order. Do not refresh the page. Retry with the original details. If the store already received your order, you will see its number. Otherwise, the store will try to place it now.';
 $_['button_close'] = 'Close';
 $_['button_options'] = 'Choose options';
 $_['text_manager'] = 'We will call you to confirm the order, payment and delivery. Delivery is not included in the total.';

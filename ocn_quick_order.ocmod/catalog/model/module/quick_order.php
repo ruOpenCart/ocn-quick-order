@@ -99,9 +99,10 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$this->options($context, [], max(1, (int)$context['product']['minimum']), true);
 		$nonce = time() . '-' . bin2hex(random_bytes(16));
 		$logged = $this->customer->isLogged();
+		$token = $nonce . '.' . $this->formMac($id, $nonce, $context);
 		return [
 			'product_id' => $id,
-			'token' => $nonce . '.' . $this->formMac($id, $nonce, $context),
+			'token' => $token . '.' . $this->sign([$token, $id, $context['store'], $this->customer->getId()]),
 			'minimum' => max(1, (int)$context['product']['minimum']),
 			'maximum' => (int)$context['product']['quantity'],
 			'information_id' => $context['info'],
@@ -231,7 +232,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	public function process(array $post, bool $submit): array {
 		$id = filter_var($post['product_id'] ?? null, FILTER_VALIDATE_INT);
 		$token = $post['quick_order_token'] ?? null;
-		if ($id < 1 || !is_string($token) || !preg_match('/^((\d{10})-[a-f0-9]{32})\.([a-f0-9]{64})$/D', $token, $parts)
+		if ($id < 1 || !is_string($token) || !preg_match('/^((\d{10})-[a-f0-9]{32})\.([a-f0-9]{64})(?:\.([a-f0-9]{64}))?$/D', $token, $parts)
 			|| (int)$parts[2] < time() - 3600 || (int)$parts[2] > time()) throw new DomainException('warning');
 
 		if ($submit) {
@@ -246,18 +247,26 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			if (($post['agree'] ?? '') !== '1') $errors['agree'] = $this->language->get('error_agree');
 			if ($errors) return ['error' => $errors];
 		}
-		$context = $this->context($id);
-		if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('changed');
-		if (!$submit) return $this->calculate($context, $post, $token)['preview'];
+		// A receipt belongs to this session even if stock or consent has changed
+		// since commit. Older forms still need the original full context check.
+		$store = (int)$this->config->get('config_store_id');
+		$base = $parts[1] . '.' . $parts[3];
+		if (isset($parts[4]) && !hash_equals($this->sign([$base, $id, $store, $this->customer->getId()]), $parts[4])) {
+			throw new DomainException('changed');
+		}
+		if (!$submit || !isset($parts[4])) {
+			$context = $this->context($id);
+			if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('changed');
+			if (!$submit) return $this->calculate($context, $post, $token)['preview'];
+		}
 
-		$store = $context['store'];
 		$table = self::TABLE;
-		$key = hash('sha256', $token);
+		$key = hash('sha256', $base);
 		$secret = (string)$this->config->get('config_encryption');
 		$phone = hash_hmac('sha256', $digits, $secret);
 		$ip = hash_hmac('sha256', $this->request->server['REMOTE_ADDR'] ?? '', $secret);
 		$lock = hash('sha256', DB_DATABASE . ':' . $table . ':' . $store);
-		if (!$this->db->query("SELECT GET_LOCK('$lock', 3) AS acquired")->row['acquired']) throw new DomainException('limit');
+		if (!$this->db->query("SELECT GET_LOCK('$lock', 3) AS acquired")->row['acquired']) return ['retryable' => true];
 		try {
 			$old = $this->db->query("SELECT order_id,phone_hash FROM $table WHERE request_key='$key' AND store_id=$store")->row;
 			if ($old) {
@@ -276,8 +285,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			try {
 				// Validate again under the lock, including variant stock and the
 				// quote signed for the current currency and consent document.
-				$this->db->query("SELECT product_id FROM " . DB_PREFIX . "product WHERE product_id=$id FOR UPDATE");
-				$master = (int)($context['product']['master_id'] ?: $id);
+				$product = $this->db->query("SELECT master_id FROM " . DB_PREFIX . "product WHERE product_id=$id FOR UPDATE")->row;
+				if (!$product) throw new DomainException('quantity');
+				$master = (int)($product['master_id'] ?: $id);
 				$this->db->query("SELECT product_option_value_id FROM " . DB_PREFIX . "product_option_value WHERE product_id=$master FOR UPDATE");
 				$context = $this->context($id);
 				$quote = $this->calculate($context, $post, $token);

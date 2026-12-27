@@ -5,14 +5,19 @@
   const url = value => String(value || '').replace(/&amp;/g, '&')
 
   async function request(address, body) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 20000)
     try {
       const response = await fetch(url(address), {
         method: 'POST', body, credentials: 'same-origin',
+        signal: controller.signal,
         headers: { 'X-Requested-With': 'XMLHttpRequest' }
       })
       return await response.json()
     } catch {
       return null
+    } finally {
+      clearTimeout(timeout)
     }
   }
 
@@ -31,10 +36,12 @@
     const options = node('options')
     const warning = node('warning')
     const success = node('success')
+    const recovery = node('recovery')
+    const retry = node('retry')
     const edit = node('edit')
     const unit = node('unit')
     const choices = () => purchase.querySelector('[name^="option["]:not([type=hidden]):not(:disabled)')
-    let timer, signature, revision = 0, saving = false
+    let timer, signature, pending, revision = 0, saving = false
 
     // Shows or clears the message under a field.
     function feedback(field, message) {
@@ -70,9 +77,12 @@
       }
       warning.hidden = !notice && !!first
       warning.textContent = notice || form.dataset.failure
-      const target = first || warning
+      reveal(first || warning)
+    }
+
+    function reveal(target) {
       target.focus({ preventScroll: true })
-      target.scrollIntoView({ block: 'nearest' })
+      target.scrollIntoView({ block: 'center' })
     }
 
     function showOptions(items) {
@@ -135,12 +145,13 @@
     open.addEventListener('click', event => {
       event.preventDefault()
       if (dialog.open || saving) return
-      if (!purchase.checkValidity()) {
+      if (!pending && success.hidden && !purchase.checkValidity()) {
         purchase.reportValidity()
         return
       }
       dialog.showModal()
       dialog.scrollTop = 0
+      if (pending) return reveal(retry)
       if (!success.hidden) return success.focus()
       quantity.value = sourceQty ? sourceQty.value : quantity.min
       edit.hidden = !choices()
@@ -163,7 +174,7 @@
       button.addEventListener('click', () => { if (!saving) dialog.close() })
     }
     dialog.addEventListener('cancel', event => { if (saving) event.preventDefault() })
-    dialog.addEventListener('close', cancelQuote)
+    dialog.addEventListener('close', () => { if (!pending) cancelQuote() })
     // A click on the backdrop closes the dialog.
     dialog.addEventListener('mousedown', event => {
       const box = dialog.getBoundingClientRect()
@@ -195,16 +206,16 @@
     }
     agree.addEventListener('change', () => { if (agree.checked) feedback(agree, '') })
 
-    form.addEventListener('submit', async event => {
+    form.addEventListener('submit', event => {
       event.preventDefault()
-      if (saving || !success.hidden) return
+      if (saving || pending || !success.hidden) return
       contacts.forEach(validateContact)
       for (const field of [...contacts, agree]) {
         feedback(field, field.validity.valid ? '' : field.dataset.ocnRequiredMessage)
       }
       const invalid = [...contacts, agree].find(field => !field.validity.valid)
       if (invalid) {
-        invalid.focus({ preventScroll: true })
+        reveal(invalid)
         return
       }
       if (!signature || submit.disabled || !dialog.open) return
@@ -212,22 +223,41 @@
       for (const input of contacts) body.set(input.name, input.value.trim())
       body.set('agree', agree.checked ? '1' : '0')
       body.set('signature', signature)
+      // Keep the exact request in memory until its outcome is known, even across dialog closes.
+      pending = body
+      send()
+    })
+    retry.addEventListener('click', send)
+
+    async function send() {
+      if (saving || !pending || !dialog.open) return
       saving = true
+      retry.disabled = true
       warning.hidden = true
       form.inert = true
       form.setAttribute('aria-busy', 'true')
       node('close').disabled = true
       let json
       try {
-        json = await request(form.action, body)
+        json = await request(form.action, pending)
       } finally {
         saving = false
+        retry.disabled = false
         form.inert = false
         form.removeAttribute('aria-busy')
         node('close').disabled = false
       }
       if (!dialog.isConnected) return
-      if (json?.success && json.order_id) {
+      const confirmed = json?.success && json.order_id
+      if (!confirmed && (!json?.error || json.retryable)) {
+        form.hidden = true
+        recovery.hidden = false
+        reveal(retry)
+        return
+      }
+      pending = null
+      recovery.hidden = true
+      if (confirmed) {
         cancelQuote()
         form.reset()
         form.hidden = true
@@ -237,9 +267,10 @@
         success.focus()
         dialog.scrollTop = 0
       } else {
-        errors(json?.error || (json ? null : form.dataset.failure))
+        form.hidden = false
+        errors(json.error)
       }
-    })
+    }
     open.disabled = false
   }
 
