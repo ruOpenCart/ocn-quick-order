@@ -31,6 +31,10 @@
     const dialog = form.closest('dialog')
     const node = key => dialog.querySelector('[data-qo-' + key + ']')
     const quantity = form.elements.namedItem('quantity')
+    const productMax = quantity.max
+    const range = node('range')
+    const contacts = [...form.querySelectorAll('[data-qo-contact]')]
+    const agree = form.elements.namedItem('agree')
     const sourceQty = purchase.elements.namedItem('quantity')
     const submit = form.querySelector('[type="submit"]')
     const options = node('options')
@@ -45,7 +49,7 @@
 
     // Shows or clears the message under a field.
     function feedback(field, message) {
-      const target = document.getElementById(field.getAttribute('aria-describedby') || '')
+      const target = document.getElementById('error-qo-' + field.name)
       field.classList.toggle('is-invalid', !!message)
       field.setAttribute('aria-invalid', String(!!message))
       if (target) {
@@ -69,10 +73,9 @@
     function errors(error) {
       const notice = typeof error === 'string' ? error : error?.warning || error?.option
       let first
-      for (const key of ['quantity', 'name', 'telephone', 'agree']) {
-        if (!error?.[key]) continue
-        const field = form.elements.namedItem(key)
-        feedback(field, error[key])
+      for (const field of [quantity, ...contacts, agree]) {
+        if (!error?.[field.name]) continue
+        feedback(field, error[field.name])
         first ||= field
       }
       warning.hidden = !notice && !!first
@@ -106,17 +109,24 @@
       submit.disabled = true
     }
 
+    function updateLimits(maximum) {
+      if (Number.isInteger(maximum) && maximum >= 0) quantity.max = String(maximum)
+      const message = range.dataset.minimum + ' ' + quantity.min + ' · ' + range.dataset.maximum + ' ' + quantity.max
+      if (message !== range.textContent) range.textContent = message
+      for (const button of form.querySelectorAll('[data-qo-step]')) {
+        button.disabled = button.dataset.qoStep === '-1'
+          ? quantity.valueAsNumber <= Number(quantity.min)
+          : !!quantity.max && quantity.valueAsNumber >= Number(quantity.max)
+      }
+    }
+
     function quote(delay = 0) {
       cancelQuote()
       const current = revision
       warning.hidden = true
       unit.hidden = true
       node('total').textContent = '—'
-      for (const button of form.querySelectorAll('[data-qo-step]')) {
-        button.disabled = button.dataset.qoStep === '-1'
-          ? quantity.valueAsNumber <= Number(quantity.min)
-          : !!quantity.max && quantity.valueAsNumber >= Number(quantity.max)
-      }
+      updateLimits()
       if (!quantity.validity.valid) {
         feedback(quantity, quantity.dataset.ocnRequiredMessage)
         return
@@ -126,8 +136,10 @@
       timer = setTimeout(async () => {
         const json = await request(form.dataset.quote, selection())
         if (current !== revision || !dialog.open || !dialog.isConnected) return
+        updateLimits(json?.maximum)
         if (!json?.signature || !json.total || json.error) {
           node('total').textContent = '—'
+          if (json?.error?.option) range.textContent = ''
           errors(json?.error || (json ? null : form.dataset.failure))
           return
         }
@@ -150,9 +162,12 @@
         return
       }
       dialog.showModal()
+      fitKeyboard()
       dialog.scrollTop = 0
       if (pending) return reveal(retry)
       if (!success.hidden) return success.focus()
+      // Limits for a previous option must not prevent checking a different selection.
+      quantity.max = productMax
       quantity.value = sourceQty ? sourceQty.value : quantity.min
       edit.hidden = !choices()
       node('product').textContent = document.querySelector('#product-info h1')?.textContent.trim() || ''
@@ -191,13 +206,11 @@
 
     function validateContact(field) {
       const value = field.value.trim()
-      const valid = field.name === 'telephone'
-        ? /^\+?[\d ()-]+$/.test(value) && /^\d{7,15}$/.test(value.replace(/\D/g, ''))
-        : /\p{L}/u.test(value) && !/[<>]/.test(value)
+      let valid = !field.required || !!value
+      if (field.name === 'telephone') valid = /^\+?[\d ()-]+$/.test(value) && /^\d{7,15}$/.test(value.replace(/\D/g, ''))
+      if (field.name === 'name') valid = /\p{L}/u.test(value) && !/[<>]/.test(value)
       field.setCustomValidity(valid ? '' : field.dataset.ocnRequiredMessage)
     }
-    const contacts = [form.elements.namedItem('name'), form.elements.namedItem('telephone')]
-    const agree = form.elements.namedItem('agree')
     for (const input of contacts) {
       input.addEventListener('input', () => {
         validateContact(input)
@@ -268,15 +281,50 @@
         dialog.scrollTop = 0
       } else {
         form.hidden = false
+        if (json.error.quantity || json.error.option) {
+          cancelQuote()
+          node('total').textContent = '—'
+          unit.hidden = true
+          updateLimits(json.maximum)
+          if (json.error.option) range.textContent = ''
+        }
         errors(json.error)
       }
     }
     open.disabled = false
   }
 
+  // Some mobile keyboards shrink only the visual viewport. Keep the focused
+  // field reachable without interfering with pinch zoom or normal page scrolling.
+  function fitKeyboard() {
+    const view = globalThis.visualViewport
+    const dialog = document.getElementById('ocn-quick-order-dialog')
+    if (!view || !dialog?.open) return
+    const covered = innerHeight - view.height
+    if (view.scale !== 1 || covered < 1) {
+      dialog.style.removeProperty('--qo-visible-height')
+      dialog.style.removeProperty('top')
+      dialog.style.removeProperty('bottom')
+      return
+    }
+    dialog.style.setProperty('--qo-visible-height', view.height + 'px')
+    dialog.style.top = view.offsetTop + 'px'
+    dialog.style.bottom = Math.max(0, covered - view.offsetTop) + 'px'
+    const field = document.activeElement
+    if (dialog.contains(field) && field.matches('input, textarea')) {
+      const rect = field.getBoundingClientRect()
+      const bounds = dialog.getBoundingClientRect()
+      if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+        field.scrollIntoView({ block: 'center' })
+      }
+    }
+  }
+
   // A theme may replace the page content without a reload: bind each new form once.
   function watch() {
     init()
+    globalThis.visualViewport?.addEventListener('resize', fitKeyboard)
+    globalThis.visualViewport?.addEventListener('scroll', fitKeyboard)
     new MutationObserver(() => init()).observe(document.body, { childList: true, subtree: true })
   }
 

@@ -2,6 +2,7 @@
 namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 
 use DomainException;
+use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
 use RuntimeException;
 use Throwable;
 
@@ -81,7 +82,10 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		foreach ($groups as $group) {
 			if (!in_array($group['type'], ['select','radio','checkbox','date'], true)) throw new DomainException('checkout');
 		}
-		return compact('store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups');
+		$fields = Fields::read($settings);
+		if ($fields === null) throw new DomainException('checkout');
+		$fields = array_filter($fields, static fn($field) => $field['enabled']);
+		return compact('store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups', 'fields');
 	}
 
 	private function sign(array $fields): string {
@@ -90,8 +94,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	private function formMac(int $id, string $nonce, array $context): string {
-		return $this->sign([$id, $nonce, $context['store'], $this->customer->getId(), $context['info'],
-			$context['policy']['title'], $context['policy']['description'] ?? '']);
+		$data = [$id, $nonce, $context['store'], $this->customer->getId(), $context['info'],
+			$context['policy']['title'], $context['policy']['description'] ?? ''];
+		// Preserve existing 1.0.2 forms until the visible fields actually change.
+		if ($context['fields']) $data[] = array_map(static fn($field) => $field['required'], $context['fields']);
+		return $this->sign($data);
 	}
 
 	public function form(int $id): array {
@@ -99,6 +106,16 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$this->options($context, [], max(1, (int)$context['product']['minimum']), true);
 		$nonce = time() . '-' . bin2hex(random_bytes(16));
 		$logged = $this->customer->isLogged();
+		$fields = [
+			'name' => ['required' => true, 'value' => $logged ? html_entity_decode($this->customer->getFirstName(), ENT_QUOTES, 'UTF-8') : ''],
+			'telephone' => ['required' => true, 'value' => $logged ? $this->customer->getTelephone() : '']
+		];
+		foreach ($context['fields'] as $key => $field) {
+			$fields[$key] = [
+				'required' => (bool)$field['required'],
+				'value' => $key === 'email' && $logged ? html_entity_decode($this->customer->getEmail(), ENT_QUOTES, 'UTF-8') : ''
+			];
+		}
 		$token = $nonce . '.' . $this->formMac($id, $nonce, $context);
 		return [
 			'product_id' => $id,
@@ -107,8 +124,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'maximum' => (int)$context['product']['quantity'],
 			'information_id' => $context['info'],
 			'policy_title' => html_entity_decode($context['policy']['title'], ENT_QUOTES, 'UTF-8'),
-			'name' => $logged ? html_entity_decode($this->customer->getFirstName(), ENT_QUOTES, 'UTF-8') : '',
-			'telephone' => $logged ? $this->customer->getTelephone() : ''
+			'fields' => $fields
 		];
 	}
 
@@ -116,6 +132,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$extra = 0.0;
 		$options = [];
 		$product = $context['product'];
+		$maximum = (int)$product['quantity'];
 		foreach ($context['groups'] as $group) {
 			$key = (int)$group['product_option_id'];
 			$type = $group['type'];
@@ -143,7 +160,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				if ((!is_int($valueId) && !is_string($valueId)) || !isset($values[$valueId])) throw new DomainException('option');
 				$value = $values[$valueId];
 				unset($values[$valueId]);
-				if ($value['subtract'] && $value['quantity'] < $quantity) throw new DomainException('option');
+				if ($value['subtract']) $maximum = min($maximum, (int)$value['quantity']);
 				$options[] = ['product_option_value_id' => (int)$valueId, 'value' => $value['name']] + $base;
 				$extra += match ($value['price_prefix']) {
 					'+' => (float)$value['price'],
@@ -153,16 +170,18 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			}
 		}
 		if ($input) throw new DomainException('option');
-		return [$options, $extra];
+		if ($maximum < max(1, (int)$product['minimum'])) throw new DomainException('option');
+		if ($quantity > $maximum) throw new DomainException('quantity', $maximum);
+		return [$options, $extra, $maximum];
 	}
 
 	private function calculate(array $context, array $post, string $token): array {
 		$product = $context['product'];
 		$id = (int)$product['product_id'];
 		$quantity = filter_var($post['quantity'] ?? null, FILTER_VALIDATE_INT);
-		if ($quantity < max(1, (int)$product['minimum']) || $quantity > (int)$product['quantity']) throw new DomainException('quantity');
+		if ($quantity < max(1, (int)$product['minimum'])) throw new DomainException('quantity');
 		if (!is_array($post['option'] ?? []) || !empty($post['subscription_plan_id'])) throw new DomainException('option');
-		[$options, $extra] = $this->options($context, $post['option'] ?? [], $quantity);
+		[$options, $extra, $maximum] = $this->options($context, $post['option'] ?? [], $quantity);
 
 		// Cart::getProducts applies the winning quantity tier to the original
 		// price. No quantities, coupons or rewards from the shopping cart apply.
@@ -212,6 +231,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$roundedUnit = round($unit * $currency['value'], $precision);
 		$showUnit = round($roundedUnit * $quantity, $precision) === round($total * $currency['value'], $precision);
 		$preview = [
+			'maximum' => $maximum,
 			'name' => html_entity_decode($line['name'], ENT_QUOTES, 'UTF-8'), 'quantity' => $quantity,
 			'options' => array_map(static fn($item) => [
 				'name' => html_entity_decode($item['name'], ENT_QUOTES, 'UTF-8'),
@@ -227,6 +247,28 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	private function totalRow(string $code, string $title, float $value): array {
 		return ['extension' => 'opencart', 'code' => $code, 'title' => $title, 'value' => $value,
 			'sort_order' => (int)$this->config->get('total_' . $code . '_sort_order')];
+	}
+
+	/** Ignore unconfigured inputs. OpenCart has already HTML-escaped request values. */
+	private function additionalFields(array $fields, array $post): array {
+		$errors = [];
+		$values = ['email' => $this->customer->isLogged() ? $this->customer->getEmail() : ''];
+		foreach ($fields as $key => $field) {
+			$raw = $post[$key] ?? '';
+			$value = is_string($raw) ? trim(htmlspecialchars_decode($raw, ENT_COMPAT)) : '';
+			$value = str_replace(["\r\n", "\r"], "\n", $value);
+			$invalid = !is_string($raw) || ($field['required'] && !preg_match('/\S/u', $value))
+				|| !mb_check_encoding($value, 'UTF-8') || mb_strlen($value, 'UTF-8') > Fields::LIMITS[$key]
+				|| preg_match('/[<>\x00-\x09\x0b-\x1f\x7f]/', $value)
+				|| ($key !== 'comment' && str_contains($value, "\n"));
+			if ($key === 'email' && $value !== '') {
+				$invalid = $invalid || !filter_var($value, FILTER_VALIDATE_EMAIL)
+					|| strlen(htmlspecialchars($value, ENT_COMPAT, 'UTF-8')) > Fields::LIMITS[$key];
+			}
+			if ($invalid) $errors[$key] = $this->language->get('error_' . $key);
+			$values[$key] = htmlspecialchars($value, ENT_COMPAT, 'UTF-8');
+		}
+		return [$values, $errors];
 	}
 
 	public function process(array $post, bool $submit): array {
@@ -256,7 +298,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 		if (!$submit || !isset($parts[4])) {
 			$context = $this->context($id);
-			if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('changed');
+			if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');
 			if (!$submit) return $this->calculate($context, $post, $token)['preview'];
 		}
 
@@ -290,18 +332,23 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$master = (int)($product['master_id'] ?: $id);
 				$this->db->query("SELECT product_option_value_id FROM " . DB_PREFIX . "product_option_value WHERE product_id=$master FOR UPDATE");
 				$context = $this->context($id);
+				if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');
+				[$values, $errors] = $this->additionalFields($context['fields'], $post);
+				if ($errors) {
+					$this->db->query('ROLLBACK');
+					return ['error' => $errors];
+				}
 				$quote = $this->calculate($context, $post, $token);
-				if (!is_string($post['signature'] ?? null) || !hash_equals($quote['preview']['signature'], $post['signature'])
-					|| !hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('changed');
+				if (!is_string($post['signature'] ?? null) || !hash_equals($quote['preview']['signature'], $post['signature'])) throw new DomainException('changed');
 
 				$info = $context['info'];
 				$this->db->query("INSERT INTO $table (request_key,store_id,product_id,information_id,ip_hash,phone_hash,date_added)
 					VALUES ('$key',$store,$id,$info,'$ip','$phone',NOW())");
-				$orderId = $this->createOrder($context, $quote, htmlspecialchars($name, ENT_COMPAT, 'UTF-8'), $telephone);
+				$orderId = $this->createOrder($context, $quote, htmlspecialchars($name, ENT_COMPAT, 'UTF-8'), $telephone, $values);
 				$this->db->query("UPDATE $table SET order_id=$orderId WHERE request_key='$key' AND store_id=$store");
 				if ($this->db->countAffected() !== 1) throw new RuntimeException('Quick order receipt unavailable');
 				$this->db->query('COMMIT');
-				$this->logConsent($context, $name, $telephone);
+				$this->logConsent($context, $name, $telephone, htmlspecialchars_decode($values['email'], ENT_COMPAT));
 
 				return ['order_id' => $orderId];
 			} catch (Throwable $error) {
@@ -314,7 +361,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	/** With OCN Privacy installed the consent joins its log with the text that was agreed to. A failure never undoes the order. */
-	private function logConsent(array $context, string $name, string $telephone): void {
+	private function logConsent(array $context, string $name, string $telephone, string $email): void {
 		if (!$this->privacy()) {
 			return;
 		}
@@ -334,7 +381,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				'form' => 'quick_order',
 				'customer_id' => (int)$this->customer->getId(),
 				'name' => $name,
-				'email' => $this->customer->isLogged() ? $this->customer->getEmail() : '',
+				'email' => $email,
 				'telephone' => $telephone,
 				'ip' => $this->request->server['REMOTE_ADDR'] ?? '',
 				'user_agent' => $this->request->server['HTTP_USER_AGENT'] ?? ''
@@ -344,16 +391,20 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 	}
 
-	private function createOrder(array $context, array $quote, string $name, string $telephone): int {
+	private function createOrder(array $context, array $quote, string $name, string $telephone, array $values): int {
 		$currency = $context['currency'];
 		$comment = $this->language->get('text_order_comment');
+		$orderComment = $comment;
+		foreach (['callback_time', 'comment'] as $key) {
+			if (($values[$key] ?? '') !== '') $orderComment .= "\n" . $this->language->get('entry_' . $key) . ' — ' . $values[$key];
+		}
 		$order = [
 			'subscription_id' => 0, 'invoice_prefix' => $this->config->get('config_invoice_prefix'),
 			'store_id' => $context['store'], 'store_name' => $this->config->get('config_name'), 'store_url' => $this->config->get('config_url'),
 			'customer_id' => (int)$this->customer->getId(), 'customer_group_id' => (int)$this->config->get('config_customer_group_id'),
 			'firstname' => $name, 'lastname' => '', 'telephone' => $telephone, 'custom_field' => [],
-			'email' => $this->customer->isLogged() ? $this->customer->getEmail() : '',
-			'comment' => $comment, 'products' => [$quote['line']], 'totals' => $quote['totals'], 'total' => $quote['total'],
+			'email' => $values['email'],
+			'comment' => $orderComment, 'products' => [$quote['line']], 'totals' => $quote['totals'], 'total' => $quote['total'],
 			'affiliate_id' => 0, 'commission' => 0, 'marketing_id' => 0, 'tracking' => '',
 			'language_id' => (int)$this->config->get('config_language_id'), 'language_code' => $context['code'],
 			'currency_id' => (int)$currency['currency_id'], 'currency_code' => $currency['code'], 'currency_value' => (float)$currency['value'],

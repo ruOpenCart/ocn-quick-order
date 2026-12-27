@@ -22,7 +22,7 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
   --qo-accent: var(--ocn-focus, var(--bs-primary, #0d6efd));
   width: min(31rem, 100% - 1.25rem);
   max-width: none;
-  max-height: calc(100dvh - 1.25rem);
+  max-height: calc(var(--qo-visible-height, 100dvh) - 1.25rem);
   margin: auto;
   padding: 0;
   background: var(--qo-panel);
@@ -35,7 +35,9 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
 }
 .ocn-quick-order-dialog::backdrop { background: #08132799; backdrop-filter: blur(4px); }
 .ocn-quick-order-dialog [hidden] { display: none !important; }
-.ocn-quick-order-dialog :is(input, form, div) { min-width: 0; }
+.ocn-quick-order-dialog :is(input, textarea, form, div, h2, button) { min-width: 0; }
+.ocn-quick-order-dialog textarea { resize: vertical; }
+.ocn-quick-order-dialog [data-qo-range]:not(:empty) { margin-top: .5rem; }
 .ocn-quick-order-head, .ocn-quick-order-totals {
   display: flex;
   align-items: center;
@@ -72,11 +74,21 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
 .ocn-quick-order-edit { color: var(--qo-accent); padding-inline: 0; font-weight: 600; }
 .ocn-quick-order-dialog .form-label { font-weight: 600; margin-bottom: .375rem; }
 .ocn-quick-order-dialog .form-control { min-height: 44px; }
+@media (pointer: coarse) {
+  .ocn-quick-order-dialog .form-control { font-size: max(1rem, 16px); }
+}
 .ocn-quick-order-agree { display: flex; align-items: flex-start; gap: .6rem; cursor: pointer; }
 .ocn-quick-order-agree .form-check-input { margin-top: .15rem; flex: none; float: none; }
 .ocn-quick-order-note { display: flex; align-items: baseline; gap: .625rem; margin: 0; }
 .ocn-quick-order-success { text-align: center; }
 .ocn-quick-order-success > i { justify-self: center; color: var(--bs-success, #198754); font-size: 2.5rem; }
+@media (max-width: 20rem) {
+  .ocn-quick-order-dialog { --qo-pad: .5rem; }
+  .ocn-quick-order-dialog .ocn-quick-order-product { padding: .5rem; }
+  .ocn-quick-order-stepper { width: 100%; }
+  .ocn-quick-order-stepper input { flex: 1 1 auto; width: 1%; }
+  .ocn-quick-order-stepper .btn { padding-inline: .5rem; }
+}
 @media (max-height: 740px) {
   .ocn-quick-order-dialog { --qo-pad: .8125rem; }
   .ocn-quick-order-head { padding-block: .375rem; }

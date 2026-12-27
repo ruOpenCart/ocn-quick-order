@@ -91,6 +91,7 @@ check(!$log, 'no other errors in error.log', array_slice($log, 0, 3));
 // Optional second HTTP worker on the same disposable database for simultaneous requests.
 if (!$failed && isset($argv[3])) {
 	require __DIR__ . '/reliability.php';
+	require __DIR__ . '/fields.php';
 }
 echo "=== OK $passed, FAIL $failed\n";
 exit($failed ? 1 : 0);

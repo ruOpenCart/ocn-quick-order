@@ -18,35 +18,57 @@ function get(id) {
 }
 const emit = (node, type) => node.dispatchEvent(new Event(type, { cancelable: true }))
 const part = key => get('[data-qo-' + key + ']')
+const contacts = ['telephone', 'name', 'callback_time', 'email', 'comment'].map(get)
+const steps = ['-1', '1'].map(qoStep => ({ dataset: { qoStep }, addEventListener() {} }))
+const quantity = Object.assign(get('quantity'), {
+  min: '1', max: '12', dataset: { ocnRequiredMessage: 'Check stock' }
+})
+Object.defineProperty(quantity, 'valueAsNumber', { get() { return Number(this.value) } })
+Object.defineProperty(quantity, 'validity', { get() { return { valid: this.valueAsNumber >= Number(this.min) && this.valueAsNumber <= Number(this.max) } } })
+part('range').dataset = { minimum: 'Minimum', maximum: 'Available' }
 const open = get('ocn-quick-order-open')
+const viewport = Object.assign(new EventTarget(), { height: 640, offsetTop: 0, scale: 1 })
 const dialog = Object.assign(get('dialog'), {
   isConnected: true,
+  style: { setProperty(key, value) { this[key] = value }, removeProperty(key) { delete this[key] } },
+  contains: field => contacts.includes(field),
+  getBoundingClientRect: () => ({ top: 10, bottom: viewport.height - 10 }),
   showModal() { this.open = true },
   close() { this.open = false; emit(this, 'close') }
 })
+nodes.set('ocn-quick-order-dialog', dialog)
 const form = Object.assign(get('ocn-quick-order-form'), {
+  querySelectorAll: selector => selector === '[data-qo-contact]' ? contacts : steps,
   elements: { namedItem: get }, closest: () => dialog, action: 'submit', hidden: false,
   dataset: { token: 'original', quote: 'quote', product: '5' }
 })
 const purchase = Object.assign(get('form-product'), {
-  elements: { namedItem: () => ({ value: '2' }) }, checkValidity: () => true,
+  elements: { namedItem: () => ({ value: '2', dispatchEvent() {} }) }, checkValidity: () => true,
+  querySelector: () => null,
   options: [['option[1][]', '3'], ['option[1][]', '4']]
 })
 get('telephone').value = '123456789'
 get('name').value = ''
 get('name').dataset.ocnRequiredMessage = 'Required'
+Object.assign(get('callback_time'), { required: true, value: '   ', dataset: { ocnRequiredMessage: 'Specify a time' } })
+get('comment').value = '   '
+get('email').value = 'test@example.invalid'
 get('agree').checked = true
 
 let timeout
 const calls = []
 const replies = [
-  { signature: 'price', total: '10' },
+  { error: { quantity: 'Only one available' }, maximum: 1 },
+  { signature: 'price', total: '10', maximum: 1 },
+  { signature: 'new-price', total: '20', maximum: 5 },
+  { error: { email: 'Check email', comment: 'Check comment' } },
   'timeout',
   { error: { warning: 'Busy' }, retryable: true },
   { success: 'Done', order_id: 27 }
 ]
+const document = { getElementById: get, querySelector: get }
 runInNewContext(script, {
-  document: { getElementById: get, querySelector: get },
+  document, visualViewport: viewport, innerHeight: 640,
   MutationObserver: class { observe() {} },
   FormData: class extends FormData {
     constructor(source) {
@@ -54,9 +76,9 @@ runInNewContext(script, {
       for (const [name, value] of source?.options || []) this.append(name, value)
     }
   },
-  AbortController,
+  AbortController, Event,
   setTimeout(fn, delay) {
-    if (delay === 0) return setImmediate(fn)
+    if (delay <= 200) return setImmediate(fn)
     timeout = fn
     return fn
   },
@@ -71,14 +93,58 @@ runInNewContext(script, {
 
 emit(open, 'click')
 await flush()
+document.activeElement = get('comment')
+Object.assign(document.activeElement, {
+  matches: () => true, getBoundingClientRect: () => ({ top: 380, bottom: 460 })
+})
+viewport.height = 270
+emit(viewport, 'resize')
+assert.equal(dialog.style['--qo-visible-height'], '270px')
+assert.ok(document.activeElement.scrolled)
+viewport.height = 640
+emit(viewport, 'resize')
+assert.equal(dialog.style['--qo-visible-height'], undefined)
+document.activeElement = null
 assert.equal(timeout, undefined)
+assert.equal(quantity.max, '1')
+assert.equal(get('error-qo-quantity').textContent, 'Only one available')
+assert.equal(steps[1].disabled, true)
+assert.equal(steps[0].disabled, false)
+assert.equal(get('[type="submit"]').disabled, true)
+quantity.value = '1'
+emit(quantity, 'input')
+await flush()
+assert.equal(get('[type="submit"]').disabled, false)
+assert.equal(part('range').textContent, 'Minimum 1 · Available 1')
+emit(part('edit'), 'click')
+purchase.options = [['option[1][]', '6'], ['option[1][]', '7']]
+emit(open, 'click')
+await flush()
+assert.equal(quantity.max, '5', 'reopening must clear previous option limit')
+assert.equal(steps[1].disabled, false)
+assert.equal(calls.length, 3)
+for (const [, data] of calls) assert.ok(!data.some(([key]) => contacts.some(field => field.name === key)))
+calls.length = 0
 emit(form, 'submit')
 assert.ok(get('name').focused && get('name').scrolled)
-assert.equal(calls.length, 1)
 get('name').value = 'Test'
+emit(form, 'submit')
+assert.equal(calls.length, 0)
+assert.ok(get('callback_time').focused)
+get('callback_time').value = ' 14:00–16:00 '
+emit(form, 'submit')
+await flush()
+assert.equal(get('error-qo-comment').textContent, 'Check comment')
+assert.ok(get('email').focused)
+assert.equal(Object.fromEntries(calls[0][1]).comment, '')
+get('comment').value = ' Call first '
+get('email').value = 'new@example.invalid'
 emit(form, 'submit')
 emit(form, 'submit')
 assert.equal(calls.length, 2)
+assert.equal(Object.fromEntries(calls[1][1]).comment, 'Call first')
+assert.equal(Object.fromEntries(calls[1][1]).callback_time, '14:00–16:00')
+assert.equal(Object.fromEntries(calls[1][1]).email, 'new@example.invalid')
 assert.equal(form.inert, true)
 assert.equal(emit(dialog, 'cancel'), false)
 timeout()
@@ -111,4 +177,4 @@ assert.equal(part('order').textContent, 27)
 assert.equal(part('success').hidden, false)
 assert.equal(part('recovery').hidden, true)
 assert.equal(timeout, undefined)
-console.log('OK: validation, timeout, reopen, explicit retries, original payload and confirmed order')
+console.log('OK: option limits, quantity correction, configurable fields, validation, timeout, reopen, explicit retries and confirmed order')

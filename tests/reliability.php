@@ -102,10 +102,13 @@ try {
 	$data['quantity'] = 2;
 	check(isset(preview($data)['error']['option']), 'required option', []);
 	$data['option'] = [$group => $value];
-	$total = amount(preview($data)['total']);
+	$preview = preview($data);
+	check($preview['maximum'] === 2, 'available quantity with option', []);
+	$total = amount($preview['total']);
 	check(abs($total - 256.4) < .001, 'option surcharge and mixed tax', $total);
 	$data['quantity'] = 3;
-	check(isset(preview($data)['error']['option']), 'option stock', []);
+	$preview = preview($data);
+	check(isset($preview['error']['quantity']) && $preview['maximum'] === 2, 'option stock', []);
 } finally {
 	$db->query("DELETE FROM oc_product_option_value WHERE product_option_id=$group");
 	$db->query("DELETE FROM oc_product_option WHERE product_option_id=$group");

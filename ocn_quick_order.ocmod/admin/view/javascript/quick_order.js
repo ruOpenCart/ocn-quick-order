@@ -50,15 +50,32 @@
   }
 
   const fields = [...form.querySelectorAll('[data-field]')]
+  const extras = [...form.querySelectorAll('[data-extra]')].map(row => ({
+    enabled: row.querySelector('[data-flag="enabled"]'),
+    required: row.querySelector('[data-flag="required"]'),
+    sort: row.querySelector('[type="number"]'),
+    sample: preview.querySelector('[data-preview-field="' + row.dataset.extra + '"]')
+  }))
+  const samples = preview.querySelector('.quick_order-preview-fields')
+  const fieldsError = form.querySelector('#error-fields')
   const actions = container.querySelector('.quick_order-actions')
   const purge = form.querySelector('[data-purge]')
-  const snapshot = () => [status.checked, purge.checked, ...fields.map(field => field.value)].join('/')
+  const snapshot = () => [status.checked, purge.checked, ...fields.map(field => field.value),
+    ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value])].join('/')
 
   function render() {
     for (const field of fields) field.required = status.checked && !('optional' in field.dataset)
     preview.querySelector('[data-preview-disabled]').hidden = status.checked
     preview.querySelector('[data-preview-article]').textContent = fields[1].selectedOptions[0].textContent.replace(/ \(.*\)$/, '')
     preview.querySelector('[data-preview-status] strong').textContent = fields[0].selectedOptions[0].textContent
+    samples.hidden = !extras.some(row => row.enabled.checked)
+    for (const row of extras) {
+      row.required.disabled = !row.enabled.checked
+      if (row.required.disabled) row.required.checked = false
+      row.sample.hidden = !row.enabled.checked
+      row.sample.querySelector('small').hidden = row.required.checked
+      row.sample.style.order = row.sort.value
+    }
   }
 
   function fieldError(field, error) {
@@ -68,11 +85,27 @@
   }
 
   function showErrors(errors) {
-    showTab(tabs[0])
     for (const field of fields) fieldError(field, errors[field.dataset.field])
     const first = fields.find(field => errors[field.dataset.field])
-    notify(errors.warning || (first ? '' : text.errorSave), 'danger')
-    return first || message
+    fieldsError.hidden = !errors.fields
+    fieldsError.textContent = errors.fields || ''
+    const invalid = extras.find(row => row.sort.getAttribute('aria-invalid') === 'true')
+    showTab(!first && errors.fields ? document.getElementById('quick_order-tab-fields') : tabs[0])
+    notify(errors.warning || (first || errors.fields ? '' : text.errorSave), 'danger')
+    return first || (errors.fields ? invalid?.sort || fieldsError : message)
+  }
+
+  for (const row of extras) {
+    for (const control of [row.enabled, row.required, row.sort]) {
+      control.addEventListener(control === row.sort ? 'input' : 'change', () => {
+        render()
+        dirtyLabel.hidden = saved === snapshot()
+        message.hidden = true
+        fieldsError.hidden = true
+        row.sort.classList.remove('is-invalid')
+        row.sort.removeAttribute('aria-invalid')
+      })
+    }
   }
 
   for (const control of [status, purge, ...fields]) {
@@ -89,6 +122,12 @@
     event.preventDefault()
     if (saving) return
     const errors = {}
+    for (const { sort } of extras) {
+      const invalid = !sort.validity.valid || !/^\d{1,3}$/.test(sort.value)
+      sort.classList.toggle('is-invalid', invalid)
+      sort.setAttribute('aria-invalid', String(invalid))
+      if (invalid) errors.fields = fieldsError.dataset.error
+    }
     for (const field of fields) {
       if (status.checked && field.value === '0' && !('optional' in field.dataset)) errors[field.dataset.field] = field.dataset.error
     }
@@ -97,6 +136,11 @@
       return
     }
     const body = new FormData(form)
+    // Unchecked and disabled switches are absent from FormData.
+    for (const { enabled, required } of extras) {
+      body.set(enabled.name, enabled.checked ? '1' : '0')
+      body.set(required.name, enabled.checked && required.checked ? '1' : '0')
+    }
     if (purge.checked) {
       if (!purge.dataset.purge || !window.ocnRiskText || !window.confirm(purge.dataset.purge + '\n\n' + window.ocnRiskText)) return
       body.set('ocn_risk_ack', '1')
@@ -151,6 +195,6 @@
     event.returnValue = true
   })
   window.addEventListener('pageshow', () => { leaving = false })
-  saved = snapshot()
   render()
+  saved = snapshot()
 })()

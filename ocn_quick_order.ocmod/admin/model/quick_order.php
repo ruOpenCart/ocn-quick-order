@@ -1,6 +1,8 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+
 class QuickOrder extends \Opencart\System\Engine\Model {
 	private const CALLBACK_EN = 'Awaiting callback';
 	private const CALLBACK_RU = 'Ожидает звонка';
@@ -130,6 +132,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			return ['warning' => $this->language->get('error_save')];
 		}
 		$errors = [];
+		if (Fields::read($settings) === null) $errors['fields'] = $this->language->get('error_fields');
 		$choices = $this->choices($storeId);
 		foreach (['order_status_id', 'information_id'] as $key) {
 			$value = $settings['module_quick_order_' . $key] ?? 0;

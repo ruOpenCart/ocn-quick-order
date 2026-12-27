@@ -1,6 +1,8 @@
 <?php
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+
 /**
  * Class QuickOrder
  *
@@ -136,6 +138,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->load->model('extension/ocn_quick_order/quick_order');
 		$data['choices'] = $this->model_extension_ocn_quick_order_quick_order->choices($id);
 		$data['status'] = !empty($settings['module_quick_order_status']);
+		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
 		$data['order_status_id'] = (int)($settings['module_quick_order_order_status_id'] ?? $data['choices']['default_status']);
 		$data['information_id'] = (int)($settings['module_quick_order_information_id'] ?? 0);
 		$data['privacy'] = $data['choices']['privacy'];
@@ -211,6 +214,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		}
 
 		$settings = [
+			'module_quick_order_fields' => $post['module_quick_order_fields'] ?? null,
 			'module_quick_order_status' => $post['module_quick_order_status'] ?? null,
 			'module_quick_order_order_status_id' => $post['module_quick_order_order_status_id'] ?? 0,
 			'module_quick_order_information_id' => $post['module_quick_order_information_id'] ?? 0
@@ -229,6 +233,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			return;
 		}
 
+		$settings['module_quick_order_fields'] = Fields::read($settings);
 		$model->ensureTable();
 		$this->load->model('extension/ocn_quick_order/kit/settings_history');
 		$history = $this->model_extension_ocn_quick_order_kit_settings_history;

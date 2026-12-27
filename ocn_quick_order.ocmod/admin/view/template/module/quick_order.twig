@@ -32,7 +32,7 @@
       <form id="form-quick_order" class="card" action="{{ save }}" method="post" novalidate
             data-text-discard="{{ text_discard|e }}" data-error-save="{{ error_save|e }}" data-saving="{{ text_saving|e }}">
         <div class="quick_order-tabs ocn-tabs" role="tablist" aria-label="{{ text_edit }}">
-          {% for id, caption in {general: tab_general, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
+          {% for id, caption in {general: tab_general, fields: tab_fields, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
             <button type="button" id="quick_order-tab-{{ id }}" role="tab" aria-controls="quick_order-{{ id }}" aria-selected="{{ loop.first ? 'true' : 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ caption }}</button>
           {% endfor %}
         </div>
@@ -74,6 +74,32 @@
             <div id="help-purge" class="form-text">{{ help_purge }} {{ text_log_total|format(log_total) }}</div>
           </fieldset>
         </section>
+        <section role="tabpanel" id="quick_order-fields" aria-labelledby="quick_order-tab-fields" hidden>
+          <div>
+            <p class="mb-1">{{ help_fields }}</p>
+            <p class="form-text mb-0" id="help-field-sort">{{ help_field_sort }}</p>
+          </div>
+          <div class="alert alert-danger mb-0" role="alert" id="error-fields" tabindex="-1" data-error="{{ error_fields|e }}" hidden></div>
+          {% for key in ['email', 'comment', 'callback_time'] %}
+            {% set field = fields[key] %}
+            <fieldset class="quick_order-extra" data-extra="{{ key }}">
+              <legend>{{ _context['entry_' ~ key] }}</legend>
+              <div class="quick_order-controls">
+                {% for flag, label in {enabled: entry_enabled, required: entry_required} %}
+                  <label class="form-check form-switch">
+                    <input type="checkbox" class="form-check-input" role="switch" name="module_quick_order_fields[{{ key }}][{{ flag }}]" value="1" data-flag="{{ flag }}"{% if field[flag] %} checked{% endif %}{% if flag == 'required' and not field.enabled %} disabled{% endif %}/>
+                    {{ label }}
+                  </label>
+                {% endfor %}
+                <label class="quick_order-sort">
+                  {{ entry_sort_order }}
+                  <input type="number" class="form-control" name="module_quick_order_fields[{{ key }}][sort_order]" value="{{ field.sort_order|e }}" min="0" max="999" step="1" inputmode="numeric" required aria-describedby="help-field-sort" aria-errormessage="error-fields"/>
+                </label>
+              </div>
+              {% if key == 'callback_time' %}<div class="form-text">{{ help_callback_time }}</div>{% endif %}
+            </fieldset>
+          {% endfor %}
+        </section>
         <section role="tabpanel" id="quick_order-settings_history" aria-labelledby="quick_order-tab-settings_history" tabindex="0" hidden
                  data-settings-history data-url="{{ settings_history_url }}" data-kind="quick_order" data-id="{{ store_id }}" data-labels="{{ history_labels|escape('html_attr') }}"></section>
         <section role="tabpanel" id="quick_order-settings_backups" aria-labelledby="quick_order-tab-settings_backups" tabindex="0" data-settings-backups hidden></section>
@@ -94,6 +120,11 @@
               </div>
               <span>{{ text_preview_name }} <i class="quick_order-field"></i></span>
               <span>{{ text_preview_telephone }} <i class="quick_order-field"></i></span>
+              <div class="quick_order-preview-fields" hidden>
+                {% for key in ['email', 'comment', 'callback_time'] %}
+                  <span data-preview-field="{{ key }}" hidden>{{ _context['entry_' ~ key] }} <small>{{ text_optional }}</small><i class="quick_order-field"></i></span>
+                {% endfor %}
+              </div>
               <span class="quick_order-consent"><i class="fa-regular fa-square" aria-hidden="true"></i> <span>{{ text_preview_consent }} <u data-preview-article></u></span></span>
               <small><i class="fa-solid fa-phone" aria-hidden="true"></i> {{ text_preview_note }}</small>
               <b class="quick_order-button"><i class="fa-solid fa-check" aria-hidden="true"></i> {{ text_preview_submit }}</b>
