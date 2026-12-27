@@ -1,4 +1,8 @@
 <?php
+$_['button_manager_default'] = 'Insert default text';
+$_['text_manager_insert'] = 'Insert %s';
+$_['help_manager_insert'] = 'Select a variable to insert it at the cursor or replace the selection. Default text can only be inserted into an empty field.';
+$_['error_manager_insert'] = 'Not enough room. Shorten the message to fit 4000 characters including the variable.';
 $_['text_extension'] = 'Extensions';
 $_['text_success'] = 'Module settings saved.';
 $_['text_unsaved'] = 'Unsaved changes';

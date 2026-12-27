@@ -75,6 +75,10 @@
 #quick_order-editor #error-fields { scroll-margin-top: 6rem; }
 .quick_order-preview-fields { display: grid; gap: 16px; }
 .quick_order-preview-fields [data-preview-field="comment"] i { height: 84px; }
+.quick_order-editor { display: grid; gap: .5rem; justify-items: start; min-width: 0; }
+.quick_order-editor .btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.quick_order-tags { display: flex; flex-wrap: wrap; gap: .375rem; max-width: 100%; }
+.quick_order-tags .btn { font-family: var(--bs-font-monospace, monospace); }
 .quick_order-mail { margin-top: .625rem; }
 .quick_order-mail .btn { min-height: 44px; white-space: normal; }
 .quick_order-mail-result {

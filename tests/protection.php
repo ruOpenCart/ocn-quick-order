@@ -19,7 +19,9 @@ $r->set('db', $db);
 $editor = new Editor($r);
 $meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);
 $schema = new Schema($db);
-verify($schema->plan($meta['code'], '1.4.0', $meta) === [], '1.5.0 preserves 1.4.0 consent schema');
+foreach (['1.4.0', '1.5.0'] as $from) {
+	verify($schema->plan($meta['code'], $from, $meta) === [], "1.6.0 preserves consent schema from $from");
+}
 $meta = json_decode(file_get_contents(__DIR__ . '/schema-1.4.0.json'), true, 512, JSON_THROW_ON_ERROR);
 foreach ($meta['ocn_schema']['from'] as $version) {
 	$plan = $schema->plan($meta['code'], $version, $meta);

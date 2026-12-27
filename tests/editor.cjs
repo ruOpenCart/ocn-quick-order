@@ -1,0 +1,166 @@
+// node tests/editor.cjs <OpenCart upload> with PHP CLI, Playwright and Chrome installed.
+// Render the actual editor. Fulfil all browser requests locally, including the preview POST.
+const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
+const { readFileSync } = require('node:fs')
+const path = require('node:path')
+const { chromium } = require('playwright')
+
+if (!process.argv[2]) throw new Error('Usage: node tests/editor.cjs <OpenCart upload>')
+const upload = path.resolve(process.argv[2])
+const root = path.resolve(__dirname, '../ocn_quick_order.ocmod')
+const read = file => readFileSync(file, 'utf8')
+const render = String.raw`
+require $argv[1] . '/system/storage/vendor/autoload.php';
+require $argv[1] . '/system/engine/model.php';
+$root = $argv[2];
+require "$root/admin/model/quick_order.php";
+require "$root/system/library/fields.php";
+require "$root/system/library/protection.php";
+$views = "$root/admin/view/template";
+$twig = new Twig\Environment(new Twig\Loader\ArrayLoader([
+    'editor' => file_get_contents("$views/module/quick_order.twig"),
+    'extension/ocn_quick_order/admin/view/template/kit/preview_panel.twig' => file_get_contents("$views/kit/preview_panel.twig")
+]), ['autoescape' => false]);
+$codes = ['ru-ru', 'en-gb'];
+$defaults = [];
+foreach ($codes as $code) {
+    $_ = [];
+    require "$root/catalog/language/$code/module/quick_order.php";
+    $defaults[$code] = $_['text_manager_body'];
+}
+$tags = Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder::MANAGER_TAGS;
+$pages = [];
+foreach ($codes as $code) {
+    $_ = [];
+    foreach (['module/quick_order', 'kit/preview_panel', 'kit/settings_history', 'kit/version'] as $file) {
+        require "$root/admin/language/$code/$file.php";
+    }
+    foreach (['edit', 'read'] as $mode) {
+        $pages[$code][$mode] = $twig->render('editor', [
+            'manager_tags' => $tags, 'manager_defaults' => $defaults,
+            'manager_preview_url' => $mode === 'edit' ? '/preview' : '',
+            'quick_order_history_labels' => $_['history_labels'],
+            'fields' => Opencart\System\Library\Extension\OcnQuickOrder\Fields::defaults(),
+            'protection' => Opencart\System\Library\Extension\OcnQuickOrder\Protection::DEFAULTS,
+            'save' => '/save', 'store_id' => 0, 'log_total' => 0
+        ] + $_);
+    }
+}
+echo json_encode(compact('pages', 'tags', 'defaults'), JSON_THROW_ON_ERROR);
+`
+const { pages, tags, defaults } = JSON.parse(execFileSync('php', ['-r', render, '--', upload, root],
+  { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }))
+const view = path.join(root, 'admin/view')
+const styles = [
+  ...['bootstrap.css', 'stylesheet.css'].map(file => path.join(upload, 'admin/view/stylesheet', file)),
+  ...['quick_order.css', 'kit/preview-panel.css', 'kit/settings-history.css'].map(file => path.join(view, 'stylesheet', file))
+].map(read).join('\n')
+const scripts = new Map(['quick_order.js', 'kit/preview-panel.js', 'kit/settings-history.js'].map(file =>
+  ['/extension/ocn_quick_order/admin/view/javascript/' + file, read(path.join(view, 'javascript', file))]))
+
+async function check(page, code) {
+  const other = code === 'ru-ru' ? 'en-gb' : 'ru-ru'
+  const box = page.locator('[data-mail-editor="' + code + '"]')
+  const field = page.locator('#input-manager-' + code)
+  const original = await page.locator('#input-manager-' + other).inputValue()
+  const builtin = box.locator('[data-use-default]')
+  const name = box.locator('[data-insert-tag="{name}"]')
+  const preview = page.locator('#button-preview-' + code)
+  const result = page.locator('#mail-preview-' + code)
+  assert.equal(await box.count(), 1)
+  assert.deepEqual((await box.locator('[data-insert-tag]').evaluateAll(nodes => nodes.map(n => n.dataset.insertTag))).sort(), [...tags].sort())
+  assert(await builtin.isEnabled())
+  await field.fill(' ')
+  assert(await builtin.isDisabled(), 'Whitespace is not an empty draft')
+  await field.fill('')
+  await preview.press('Enter')
+  await result.waitFor()
+  assert.equal(await result.locator('[data-mail-body]').textContent(), code + ' <demo>')
+  await builtin.press('Space')
+  assert.equal(await field.inputValue(), defaults[code])
+  assert(await result.isHidden(), 'Loading the built-in template must clear the preview')
+  assert(await builtin.isDisabled())
+  assert(await page.locator('[data-unsaved]').isVisible())
+
+  const draft = 'A\n12345 B'
+  await field.fill(draft)
+  await preview.press('Enter')
+  await result.waitFor()
+  await field.evaluate(el => { el.focus(); el.setSelectionRange(2, 7) })
+  await name.press('Enter')
+  assert.equal(await field.inputValue(), 'A\n{name} B')
+  assert.deepEqual(await field.evaluate(el => [el === document.activeElement, el.selectionStart, el.selectionEnd]), [true, 8, 8])
+  assert(await result.isHidden(), 'Tag insertion must clear the preview')
+
+  const full = 'a'.repeat(4000)
+  await field.fill(full)
+  await field.evaluate(el => el.setSelectionRange(4000, 4000))
+  await name.press('Space')
+  assert.equal(await field.inputValue(), full)
+  const note = box.locator('[data-editor-note]')
+  assert.match(await note.innerText(), /4[ ,\u00a0]?000/)
+  await field.evaluate(el => { el.focus(); el.setSelectionRange(3994, 4000) })
+  await name.click()
+  assert.equal(await field.inputValue(), full.slice(0, -6) + '{name}')
+  assert.equal(await note.textContent(), '')
+  assert.equal(await page.locator('#input-manager-' + other).inputValue(), original)
+  assert(await box.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return r.left >= -1 && r.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1
+  }), 'Editor exceeds the viewport')
+}
+
+async function run() {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 680 }, serviceWorkers: 'block' })
+    page.setDefaultTimeout(5000)
+    const errors = []
+    const requests = []
+    page.on('pageerror', e => errors.push(e.message))
+    await page.addInitScript(() => {
+      window.submitCount = 0
+      document.addEventListener('submit', () => window.submitCount++, true)
+    })
+    await page.route('**/*', async route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.origin !== 'https://quick-order.invalid') return route.abort()
+      if (request.method() === 'POST') {
+        requests.push(url.pathname)
+        if (url.pathname !== '/preview') return route.abort()
+        const data = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData()
+        return route.fulfill({ json: { subject: 'Sample', body: data.get('code') + ' <demo>' } })
+      }
+      if (scripts.has(url.pathname)) return route.fulfill({ contentType: 'application/javascript', body: scripts.get(url.pathname) })
+      const [, lang, mode] = url.pathname.split('/')
+      const pageHtml = pages[lang]?.[mode]
+      if (!pageHtml) return route.abort()
+      const html = '<!doctype html><html lang="' + lang + '"><meta charset="utf-8"><style>' + styles + '</style><body>' + pageHtml + '</body></html>'
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
+    })
+    for (const lang of Object.keys(pages)) {
+      for (const mode of ['read', 'edit']) {
+        await page.goto('https://quick-order.invalid/' + lang + '/' + mode)
+        await page.locator('#quick_order-tab-general').press('ArrowRight')
+        await page.keyboard.press('ArrowRight')
+        await page.locator('#quick_order-manager').waitFor()
+        if (mode === 'read') {
+          assert.equal(await page.locator('[data-use-default], [data-insert-tag], [data-manager-preview]').count(), 0)
+        } else {
+          for (const code of Object.keys(defaults)) await check(page, code)
+        }
+        assert.equal(await page.evaluate(() => window.submitCount), 0)
+        assert.deepEqual(errors, [])
+        console.log('OK', lang, mode, '320px')
+      }
+    }
+    assert.deepEqual(requests, Array(8).fill('/preview'), 'Only email preview POSTs are expected')
+    await page.close()
+  } finally {
+    await browser.close()
+  }
+}
+
+run().catch(error => { console.error(error); process.exitCode = 1 })

@@ -156,6 +156,11 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['manager_emails'] = $settings['module_quick_order_manager_emails'] ?? '';
 		$data['manager_url'] = $settings['module_quick_order_manager_url'] ?? '';
 		$data['manager_templates'] = $settings['module_quick_order_manager_templates'] ?? [];
+		if ($data['manager_preview_url']) {
+			foreach (['ru-ru', 'en-gb'] as $code) {
+				$data['manager_defaults'][$code] = $this->mailLanguage($code)['text_manager_body'];
+			}
+		}
 		$data['manager_tags'] = \Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder::MANAGER_TAGS;
 		$data['order_status_id'] = (int)($settings['module_quick_order_order_status_id'] ?? $data['choices']['default_status']);
 		$data['information_id'] = (int)($settings['module_quick_order_information_id'] ?? 0);
@@ -221,10 +226,15 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
-	private function sampleMail(string $code, array $settings): array {
+	private function mailLanguage(string $code): array {
 		// Only the two allowed language files of this package. Never load a customer or a real order.
 		$_ = [];
 		require dirname(__DIR__, 3) . '/catalog/language/' . $code . '/module/quick_order.php';
+		return $_;
+	}
+
+	private function sampleMail(string $code, array $settings): array {
+		$_ = $this->mailLanguage($code);
 		$ru = $code === 'ru-ru';
 		$preview = [
 			'name' => $ru ? 'Футболка' : 'T-shirt', 'quantity' => 2, 'total' => $ru ? '2 400 ₽' : '$30.00',

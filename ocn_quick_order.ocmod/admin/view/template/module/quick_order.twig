@@ -128,7 +128,9 @@
             <h2>{{ entry_manager_templates }}</h2>
             <div id="help-manager-templates" class="form-text">
               {{ help_manager_templates }}
-              <div class="d-flex gap-2 flex-wrap mt-2">{% for tag in manager_tags %}<code>{{ tag|e }}</code>{% endfor %}</div>
+              {% if not manager_preview_url %}
+                <div class="d-flex gap-2 flex-wrap mt-2">{% for tag in manager_tags %}<code>{{ tag|e }}</code>{% endfor %}</div>
+              {% endif %}
             </div>
           </div>
           {% for code, label in {'ru-ru': text_manager_ru, 'en-gb': text_manager_en} %}
@@ -138,6 +140,19 @@
                         data-manager="manager_template_{{ code }}" aria-describedby="help-manager-templates" aria-errormessage="error-manager-{{ code }}">{{ manager_templates[code]|default('')|e }}</textarea>
               <div class="invalid-feedback" id="error-manager-{{ code }}"></div>
               {% if manager_preview_url %}
+                <div class="quick_order-editor" data-mail-editor="{{ code }}" role="group" aria-labelledby="label-manager-{{ code }}"
+                     data-limit-error="{{ error_manager_insert|e }}">
+                  <div class="form-text">{{ help_manager_insert }}</div>
+                  <div class="quick_order-tags">
+                    {% for tag in manager_tags %}
+                      <button class="btn btn-sm btn-outline-secondary" type="button" data-insert-tag="{{ tag|e }}"
+                              aria-label="{{ text_manager_insert|format(tag)|e }}" aria-controls="input-manager-{{ code }}">{{ tag|e }}</button>
+                    {% endfor %}
+                  </div>
+                  <button type="button" class="btn btn-outline-secondary" data-use-default="{{ manager_defaults[code]|escape('html_attr') }}"
+                          aria-controls="input-manager-{{ code }}" disabled>{{ button_manager_default }}</button>
+                  <div role="status" aria-atomic="true" class="text-danger" data-editor-note></div>
+                </div>
                 <div class="quick_order-mail" data-manager-preview="{{ code }}">
                   <button type="button" class="btn btn-outline-primary" id="button-preview-{{ code }}" aria-controls="mail-preview-{{ code }}"
                           aria-labelledby="button-preview-{{ code }} label-manager-{{ code }}" aria-describedby="mail-hint-{{ code }}">

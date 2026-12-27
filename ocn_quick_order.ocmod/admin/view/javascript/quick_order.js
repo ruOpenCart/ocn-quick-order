@@ -66,6 +66,34 @@
   const managerPanel = form.querySelector('#quick_order-manager')
   const managerUrl = form.querySelector('[data-manager="manager_url"]')
 
+  for (const editor of managerPanel.querySelectorAll('[data-mail-editor]')) {
+    const field = document.getElementById('input-manager-' + editor.dataset.mailEditor)
+    const useDefault = editor.querySelector('[data-use-default]')
+    const note = editor.querySelector('[data-editor-note]')
+    function syncEditor() {
+      useDefault.disabled = field.value !== ''
+      note.textContent = ''
+    }
+    syncEditor()
+    field.addEventListener('input', syncEditor)
+    editor.addEventListener('click', event => {
+      const button = event.target.closest('button')
+      if (!button || saving || field.disabled || field.readOnly) return
+      if (button === useDefault && field.value !== '') return
+      const text = button.dataset.insertTag ?? button.dataset.useDefault
+      if (!text) return
+      const start = field.selectionStart
+      const end = field.selectionEnd
+      if (field.value.length - (end - start) + text.length > field.maxLength) {
+        note.textContent = editor.dataset.limitError
+        return
+      }
+      field.focus()
+      field.setRangeText(text, start, end, 'end')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
   for (const box of managerPanel.querySelectorAll('[data-manager-preview]')) {
     const labels = managerPanel.dataset
     const code = box.dataset.managerPreview
