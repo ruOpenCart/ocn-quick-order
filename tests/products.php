@@ -27,7 +27,9 @@ function compareCart(int $id, int $qty, array $options, float $expected, string 
 	if (empty($cart['success'])) throw new RuntimeException('Cart rejected fixture: ' . json_encode($cart['error'] ?? []));
 	$html = http($shop, "index.php?route=checkout/cart.list&language=$language");
 	preg_match('#<tfoot id="checkout-total">(.*?)</tfoot>#s', $html, $footer);
-	preg_match_all('#<td class="text-end">([^<]+)</td>#', $footer[1], $rows);
+	// AI Simple adds colspan and data-ocn-price to the value cell.
+	preg_match_all('#<td\b[^>]*\bclass="text-end"[^>]*>([^<]+)</td>#', $footer[1], $rows);
+	if (!$rows[1]) throw new RuntimeException('Could not read the total from the native cart');
 	$native = html_entity_decode(trim(end($rows[1])), ENT_QUOTES, 'UTF-8');
 	$snapshot = static fn() => $db->query('SELECT cart_id,product_id,quantity,`option` FROM oc_cart ORDER BY cart_id')->fetch_all();
 	$before = $snapshot();

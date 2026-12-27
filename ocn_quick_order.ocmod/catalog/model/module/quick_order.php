@@ -519,7 +519,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			}
 			foreach (['address_id','country_id','zone_id'] as $field) $order[$type . '_' . $field] = 0;
 			$order[$type . '_custom_field'] = [];
-			$order[$type . '_method'] = [];
+			// The 4.1 invoice reads payment_method.name even before a method
+			// is selected. Leave both fields blank until the manager selects one.
+			$order[$type . '_method'] = $type === 'payment' ? ['name' => '', 'code' => ''] : [];
 		}
 
 		$this->load->model('checkout/order');

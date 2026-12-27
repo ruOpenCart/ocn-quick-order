@@ -232,7 +232,8 @@
       button.addEventListener('click', () => { if (!saving) dialog.close() })
     }
     dialog.addEventListener('cancel', event => { if (saving) event.preventDefault() })
-    dialog.addEventListener('close', () => { if (!pending) cancelQuote() })
+    // A queued close event can arrive after a keyboard user has reopened the dialog.
+    dialog.addEventListener('close', () => { if (!dialog.open && !pending) cancelQuote() })
     // A click on the backdrop closes the dialog.
     dialog.addEventListener('mousedown', event => {
       const box = dialog.getBoundingClientRect()

@@ -95,7 +95,10 @@ runInNewContext(script, {
     timeout = fn
     return fn
   },
-  clearTimeout(id) { if (id === timeout) timeout = undefined },
+  clearTimeout(id) {
+    if (id === timeout) timeout = undefined
+    else if (id) clearImmediate(id)
+  },
   fetch(url, { body, signal }) {
     calls.push([url, [...body]])
     const reply = replies.shift()
@@ -115,7 +118,9 @@ for (const target of [checkbox, radio]) {
 assert.equal(get('option[1]').focused, undefined)
 calls.length = 0
 emit(open, 'click')
+emit(dialog, 'close') // queued event from the previous opening
 await flush()
+assert.equal(calls.length, 1, 'late close must not cancel the new quote')
 assert.equal(part('edit').attributes['aria-describedby'], undefined)
 document.activeElement = get('comment')
 Object.assign(document.activeElement, {

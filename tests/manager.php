@@ -161,6 +161,16 @@ namespace {
 	$editor = new class($r) extends \Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder {
 		public function choices(int $storeId): array { return ['order_status_id'=>[1=>'Call'],'information_id'=>[1=>'Policy'],'privacy'=>0]; }
 	};
+	$r->set('model_setting_setting', new class {
+		private array $flags = ['ocn_quick_order_data_purge_on_uninstall' => 1];
+		public function getValue(string $key) { return $this->flags[$key] ?? null; }
+		public function editSetting(string $group, array $flags): void { $this->flags = $flags; }
+	});
+	verify(!$editor->purge(), 'legacy purge cannot delete new consent links');
+	$editor->setPurge(true);
+	verify($editor->purge(), 'new purge confirmation accepted');
+	$editor->setPurge(false);
+	verify(!$editor->purge(), 'purge can be revoked');
 	$_ = [];
 	require "$package/admin/language/en-gb/module/quick_order.php";
 	foreach ($_ as $key=>$value) $lang->set($key, $value);

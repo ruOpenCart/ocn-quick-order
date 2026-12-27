@@ -85,8 +85,7 @@ foreach ([[40, 1, 123.2], [40, 2, 244.4], [40, 3, 365.6], [40, 7, 850.4], [33, 3
 	check(!array_filter($got, static fn($value) => $value === null || abs($value - $expected) > .001), "{$products[$id]} x$quantity, expected $expected", $got);
 }
 $log = trim((string)shell_exec("docker exec $project-web-1 cat /var/www/html/system/storage/logs/error.log"));
-// A quick order has no payment method yet, and the OpenCart invoice reads its name without a check.
-$log = array_values(array_filter(explode("\n", $log), static fn($row) => $row !== '' && !preg_match('#Undefined array key "name" in .+/admin/controller/sale/order\.php\b#', str_replace('\\', '/', $row))));
+$log = array_values(array_filter(explode("\n", $log), static fn($row) => $row !== ''));
 check(!$log, 'no other errors in error.log', array_slice($log, 0, 3));
 // Optional second HTTP worker on the same disposable database for simultaneous requests.
 if (!$failed && isset($argv[3])) {
