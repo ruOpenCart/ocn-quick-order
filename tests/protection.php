@@ -1,0 +1,120 @@
+<?php
+// Loaded by manager.php <upload> --protection <port>. Empty, disposable local DB only.
+use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
+use Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder as Editor;
+use Opencart\Catalog\Model\Extension\OcnPrivacy\Other\Consent;
+use OcnUpdater\Schema;
+
+if (!isset($model, $argv[3]) || (int)$argv[3] < 1024) exit(1);
+require "$core/system/library/db.php";
+require "$core/system/library/db/mysqli.php";
+require "$core/system/helper/general.php";
+require "$package/admin/model/quick_order.php";
+require "$package/admin/controller/event/order.php";
+require dirname(__DIR__, 2) . '/privacy/ocn_privacy.ocmod/catalog/model/other/consent.php';
+require dirname(__DIR__, 2) . '/updater/ocn_updater.ocmod/system/library/schema.php';
+$db = new Opencart\System\Library\DB('mysqli', '127.0.0.1', 'root', (string)getenv('QO_TEST_PASSWORD'), 'qo_protection_test', $argv[3]);
+if ($db->query('SHOW TABLES')->num_rows) throw new RuntimeException('Expected empty qo_protection_test');
+$r->set('db', $db);
+$editor = new Editor($r);
+$meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);
+$schema = new Schema($db);
+foreach ($meta['ocn_schema']['from'] as $version) {
+	$plan = $schema->plan($meta['code'], $version, $meta);
+	$schema->apply($plan, false, false);
+	$schema->verify($plan, true);
+	$schema->apply($plan, true, false);
+	$schema->verify($plan, false);
+	verify(true, "schema and empty rollback $version");
+}
+$editor->ensureTable();
+$editor->ensureTable();
+$schema->verify($plan, true);
+verify(true, 'repeated setup matches updater');
+$db->query('CREATE TABLE oc_product (product_id INT, master_id INT, price DECIMAL(10,2))');
+$db->query('INSERT INTO oc_product VALUES (1,0,10)');
+$db->query('CREATE TABLE oc_product_discount (product_id INT, customer_group_id INT, quantity INT, priority INT, price INT, type CHAR(1), date_start DATE, date_end DATE)');
+$db->query('CREATE TABLE oc_product_option_value (product_id INT, product_option_value_id INT)');
+$db->query('CREATE TABLE oc_product_to_download (product_id INT)');
+$config->set('config_language', 'en-gb');
+$config->set('config_language_id', 1);
+require "$package/catalog/language/en-gb/module/quick_order.php";
+foreach ($_ as $key=>$value) $lang->set($key, $value);
+function signedForm(): array {
+	global $model;
+	$form = $model->form(1);
+	$post = ['quick_order_token'=>$form['token'],'name'=>'QA','telephone'=>'2025550101','agree'=>'1','product_id'=>1,'quantity'=>2];
+	if ($form['captcha'] !== '') $post['captcha'] = (string)array_sum(explode(' + ', $form['captcha']));
+	$post['signature'] = $model->process($post, false)['signature'];
+	return $post;
+}
+function rejected(array $post, string $reason): bool {
+	global $model;
+	try { $model->process($post, true); } catch (DomainException $e) { return $e->getMessage() === $reason; }
+	return false;
+}
+$plain = signedForm();
+verify(!isset($plain['captcha']) && Protection::read([]) === Protection::DEFAULTS, 'upgrade keeps original defaults');
+verify(rejected($plain + ['website'=>'bot'], 'warning'), 'honeypot');
+$s->settings['module_quick_order_captcha'] = 1;
+verify(rejected($plain, 'form_changed'), 'captcha enabled after page load');
+$post = signedForm();
+verify(isset($model->process(['captcha'=>'0'] + $post, true)['error']['captcha']), 'wrong captcha');
+verify(!$db->query('SELECT * FROM oc_ocn_quick_order')->num_rows, 'invalid submissions leave no receipt');
+verify($model->process($post, true)['order_id'] === 42, 'order without Privacy');
+verify($model->process($post, true)['order_id'] === 42, 'retry precedes limits');
+$db->query('UPDATE oc_ocn_quick_order SET date_added=DATE_SUB(NOW(),INTERVAL 5 MINUTE)');
+foreach (['product','phone','ip'] as $type) {
+	$s->settings["module_quick_order_limit_$type"] = '1';
+	$s->settings["module_quick_order_minutes_$type"] = '9';
+	verify(rejected(signedForm(), 'limit'), "limit $type");
+	$s->settings["module_quick_order_minutes_$type"] = '4';
+	$s->history = false;
+	try {
+		$model->process(signedForm(), true);
+		throw new LogicException('Expected test rollback');
+	} catch (RuntimeException $e) {
+		verify($e->getMessage() === 'Order history creation failed', "expired $type window allows next order");
+	} finally {
+		$s->history = true;
+	}
+	$s->settings["module_quick_order_limit_$type"] = '10';
+}
+$db->query('UPDATE oc_ocn_quick_order SET order_id=39,date_added=DATE_SUB(NOW(),INTERVAL 3 DAY)');
+$db->query('INSERT INTO oc_ocn_quick_order_consent (store_id,order_id,consent_id) VALUES (0,39,4),(1,40,5)');
+$db->query("INSERT INTO oc_ocn_quick_order SELECT 'old',1,1,40,1,ip_hash,phone_hash,date_added FROM oc_ocn_quick_order WHERE order_id=39");
+$s->settings['module_quick_order_retention_days'] = '2';
+$s->privacyInstalled = true;
+$r->set('model_extension_ocn_privacy_other_consent', new Consent($r));
+foreach (['status','consent_status','consent_information_id'] as $key) $config->set('other_privacy_' . $key, 1);
+$post = signedForm();
+$s->policy = 'New revision';
+verify(rejected($post, 'form_changed'), 'policy changed before submission');
+$post = signedForm();
+$model->process($post, true);
+$s->policy = 'Later revision';
+$model->process($post, true);
+verify(!$s->log && $db->query('SELECT * FROM oc_ocn_consent')->num_rows === 1, 'one consent even after retry');
+$row = $db->query('SELECT t.description FROM oc_ocn_quick_order_consent q JOIN oc_ocn_consent c USING(consent_id,consent_text_id) JOIN oc_ocn_consent_text t USING(consent_text_id) WHERE q.order_id=42')->row;
+verify($row['description'] === 'New revision', 'accepted text associated with order');
+foreach (['oc_ocn_quick_order','oc_ocn_quick_order_consent'] as $table) {
+	verify(array_map('intval', array_column($db->query("SELECT order_id FROM $table ORDER BY order_id")->rows,'order_id')) === [40,42], "expiry scoped to store in $table");
+}
+try {
+	$schema->apply($plan, true, false);
+	throw new LogicException('Expected rollback protection');
+} catch (RuntimeException $e) {
+	verify($e->getMessage() === 'data', 'updater blocks rollback with links');
+}
+$db->query('UPDATE oc_ocn_quick_order SET order_id=41 WHERE order_id=42');
+$db->query('UPDATE oc_ocn_quick_order_consent SET order_id=41 WHERE order_id=42');
+$db->query("CREATE TRIGGER qa_consent BEFORE INSERT ON oc_ocn_consent FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='private failure'");
+verify($model->process(signedForm(), true)['order_id'] === 42, 'Privacy failure keeps order');
+verify($editor->consentFailures(0) === [42] && !$editor->consentFailures(1) && !str_contains(implode('', $s->log), 'private failure'), 'store warning without private details');
+$r->set('load', new class { public function language(...$args) {} });
+require "$package/admin/language/en-gb/module/quick_order.php";
+foreach ($_ as $key=>$value) $lang->set('ocn_quick_order_' . $key, $value);
+$args = ['orders'=>array_map(fn($id)=>['order_id'=>$id,'order_status'=>'Pending'], [41,42,43])];
+$route = 'sale/order_list';
+(new Opencart\Admin\Controller\Extension\OcnQuickOrder\Event\Order($r))->badge($route, $args);
+verify(str_contains($args['orders'][0]['order_status'], 'Consent #') && str_contains($args['orders'][1]['order_status'], 'Check consent') && $args['orders'][2]['order_status'] === 'Pending', 'consent badges and normal order');

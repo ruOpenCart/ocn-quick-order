@@ -1,6 +1,9 @@
 {{ header }}{{ column_left }}
 <div id="content">
   {{ ocn_notice }}
+  {% if consent_failures %}
+    <div class="alert alert-warning mx-3" role="alert">{{ text_consent_failures }} {{ consent_failures|join(', ') }}</div>
+  {% endif %}
   <div class="page-header">
     <div class="container-fluid">
       <h1>{{ heading_title }}</h1>
@@ -32,7 +35,7 @@
       <form id="form-quick_order" class="card" action="{{ save }}" method="post" novalidate
             data-text-discard="{{ text_discard|e }}" data-error-save="{{ error_save|e }}" data-saving="{{ text_saving|e }}">
         <div class="quick_order-tabs ocn-tabs" role="tablist" aria-label="{{ text_edit }}">
-          {% for id, caption in {general: tab_general, fields: tab_fields, manager: tab_manager, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
+          {% for id, caption in {general: tab_general, fields: tab_fields, manager: tab_manager, protection: tab_protection, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
             <button type="button" id="quick_order-tab-{{ id }}" role="tab" aria-controls="quick_order-{{ id }}" aria-selected="{{ loop.first ? 'true' : 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ caption }}</button>
           {% endfor %}
         </div>
@@ -135,8 +138,40 @@
             </div>
           {% endfor %}
         </section>
+        <section role="tabpanel" id="quick_order-protection" aria-labelledby="quick_order-tab-protection" hidden>
+          <p class="mb-0">{{ help_protection }}</p>
+          {% for scope in ['ip', 'phone', 'product'] %}
+            <fieldset class="quick_order-extra">
+              <legend>{{ _context['text_protection_' ~ scope] }}</legend>
+              <div class="row g-3">
+                {% for kind, max in {limit: 1000, minutes: 1440} %}
+                  {% set key = kind ~ '_' ~ scope %}
+                  <div class="col-12 col-md-6">
+                    <label for="input-{{ key }}" class="form-label">{{ _context['entry_' ~ kind] }} (1–{{ max }})</label>
+                    <input type="number" class="form-control" id="input-{{ key }}" name="module_quick_order_{{ key }}" value="{{ protection[key] }}" min="1" max="{{ max }}" step="1" inputmode="numeric" required
+                           data-protection="{{ key }}" data-error="{{ _context['error_protection_' ~ kind]|e }}" aria-errormessage="error-{{ key }}"/>
+                    <div class="invalid-feedback" id="error-{{ key }}"></div>
+                  </div>
+                {% endfor %}
+              </div>
+            </fieldset>
+          {% endfor %}
+          <div class="form-check form-switch">
+            <input type="hidden" name="module_quick_order_captcha" value="0"/>
+            <input type="checkbox" class="form-check-input" name="module_quick_order_captcha" id="input-captcha" role="switch" value="1"{% if protection.captcha %} checked{% endif %} data-protection="captcha" aria-errormessage="error-captcha"/>
+            <label class="form-check-label" for="input-captcha">{{ entry_captcha }}</label>
+            <div class="invalid-feedback" id="error-captcha"></div>
+          </div>
+          <div>
+            <label class="form-label" for="input-retention_days">{{ entry_retention_days }}</label>
+            <input type="number" class="form-control" name="module_quick_order_retention_days" id="input-retention_days" value="{{ protection.retention_days }}" min="0" max="3650" step="1" inputmode="numeric" required
+                   data-protection="retention_days" data-error="{{ error_protection_retention|e }}" data-confirm="{{ confirm_retention|e }}" aria-describedby="help-retention_days" aria-errormessage="error-retention_days"/>
+            <div class="invalid-feedback" id="error-retention_days"></div>
+            <div class="form-text" id="help-retention_days">{{ help_retention_days }}</div>
+          </div>
+        </section>
         <section role="tabpanel" id="quick_order-settings_history" aria-labelledby="quick_order-tab-settings_history" tabindex="0" hidden
-                 data-settings-history data-url="{{ settings_history_url }}" data-kind="quick_order" data-id="{{ store_id }}" data-labels="{{ history_labels|escape('html_attr') }}"></section>
+                 data-settings-history data-url="{{ settings_history_url }}" data-kind="quick_order" data-id="{{ store_id }}" data-labels="{{ quick_order_history_labels|escape('html_attr') }}"></section>
         <section role="tabpanel" id="quick_order-settings_backups" aria-labelledby="quick_order-tab-settings_backups" tabindex="0" data-settings-backups hidden></section>
         <section role="tabpanel" id="quick_order-version" aria-labelledby="quick_order-tab-version" tabindex="0" hidden>{{ version_panel }}</section>
       </form>
@@ -160,6 +195,7 @@
                   <span data-preview-field="{{ key }}" hidden>{{ _context['entry_' ~ key] }} <small>{{ text_optional }}</small><i class="quick_order-field"></i></span>
                 {% endfor %}
               </div>
+              <span data-preview-captcha hidden>{{ text_preview_captcha }} <i class="quick_order-field"></i></span>
               <span class="quick_order-consent"><i class="fa-regular fa-square" aria-hidden="true"></i> <span>{{ text_preview_consent }} <u data-preview-article></u></span></span>
               <small><i class="fa-solid fa-phone" aria-hidden="true"></i> {{ text_preview_note }}</small>
               <b class="quick_order-button"><i class="fa-solid fa-check" aria-hidden="true"></i> {{ text_preview_submit }}</b>

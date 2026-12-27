@@ -39,6 +39,15 @@
     const submit = form.querySelector('[type="submit"]')
     const options = node('options')
     const warning = node('warning')
+    let changed = node('changed')
+    // The theme cache may still serve the previous dialog after an upgrade.
+    if (!changed) {
+      changed = document.createElement('div')
+      changed.hidden = true
+      changed.tabIndex = -1
+      changed.setAttribute('role', 'alert')
+      dialog.append(changed)
+    }
     const success = node('success')
     const recovery = node('recovery')
     const retry = node('retry')
@@ -121,6 +130,19 @@
       submit.disabled = true
     }
 
+    // The article or form displayed on this page is no longer the one we can accept.
+    function invalidateForm(message) {
+      cancelQuote()
+      if (message) changed.textContent = message
+      pending = null
+      agree.checked = false
+      agree.disabled = true
+      form.hidden = true
+      recovery.hidden = true
+      changed.hidden = false
+      reveal(changed)
+    }
+
     function updateLimits({ minimum, maximum } = {}) {
       if (Number.isInteger(minimum) && minimum > 0) quantity.min = String(minimum)
       if (Number.isInteger(maximum) && maximum >= 0) quantity.max = String(maximum)
@@ -134,6 +156,7 @@
     }
 
     function quote(delay = 0) {
+      if (!changed.hidden) return
       cancelQuote()
       const current = revision
       optionId = undefined
@@ -155,6 +178,7 @@
       timer = setTimeout(async () => {
         const json = await request(form.dataset.quote, selection())
         if (current !== revision || !dialog.open || !dialog.isConnected) return
+        if (json?.form_changed) return invalidateForm(json.error?.warning)
         if (json) updateLimits(json)
         if (!json?.signature || !json.total || json.error) {
           node('total').textContent = '—'
@@ -176,13 +200,14 @@
     open.addEventListener('click', event => {
       event.preventDefault()
       if (dialog.open || saving) return
-      if (!pending && success.hidden && !purchase.checkValidity()) {
+      if (!pending && changed.hidden && success.hidden && !purchase.checkValidity()) {
         purchase.reportValidity()
         return
       }
       dialog.showModal()
       fitKeyboard()
       dialog.scrollTop = 0
+      if (!changed.hidden) return reveal(changed)
       if (pending) return reveal(retry)
       if (!success.hidden) return success.focus()
       // Limits for a previous option must not prevent checking a different selection.
@@ -239,7 +264,7 @@
 
     form.addEventListener('submit', event => {
       event.preventDefault()
-      if (saving || pending || !success.hidden) return
+      if (saving || pending || !success.hidden || !changed.hidden) return
       contacts.forEach(validateContact)
       for (const field of [...contacts, agree]) {
         feedback(field, field.validity.valid ? '' : field.dataset.ocnRequiredMessage)
@@ -252,6 +277,7 @@
       if (!signature || submit.disabled || !dialog.open) return
       const body = selection()
       for (const input of contacts) body.set(input.name, input.value.trim())
+      body.set('website', form.elements.namedItem('website')?.value || '')
       body.set('agree', agree.checked ? '1' : '0')
       body.set('signature', signature)
       // Keep the exact request in memory until its outcome is known, even across dialog closes.
@@ -279,6 +305,7 @@
         node('close').disabled = false
       }
       if (!dialog.isConnected) return
+      if (json?.form_changed) return invalidateForm(json.error?.warning)
       const confirmed = json?.success && json.order_id
       if (!confirmed && (!json?.error || json.retryable)) {
         form.hidden = true

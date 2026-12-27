@@ -49,9 +49,20 @@
         <div id="error-qo-{{ key }}" class="invalid-feedback"></div>
       </div>
     {% endfor %}
+    <div hidden aria-hidden="true">
+      <input type="text" name="website" value="" tabindex="-1" autocomplete="off"/>
+    </div>
+    {% if captcha %}
+      <div>
+        <label class="form-label" for="input-qo-captcha">{{ entry_captcha|format(captcha)|e }}</label>
+        <input id="input-qo-captcha" type="text" name="captcha" required inputmode="numeric" pattern="[0-9]+" autocomplete="off"
+               class="form-control" aria-describedby="error-qo-captcha" data-qo-contact data-ocn-required-message="{{ error_captcha|e }}"/>
+        <div id="error-qo-captcha" class="invalid-feedback" role="alert"></div>
+      </div>
+    {% endif %}
     <div>
       <label class="ocn-quick-order-agree">
-        <input id="input-qo-agree" type="checkbox" name="agree" value="1" required class="form-check-input" aria-describedby="error-qo-agree" data-ocn-required-message="{{ error_agree|e }}"/>
+        <input id="input-qo-agree" type="checkbox" name="agree" value="1" required autocomplete="off" class="form-check-input" aria-describedby="error-qo-agree" data-ocn-required-message="{{ error_agree|e }}"/>
         <span>{{ text_agree }} <a href="{{ policy }}" target="_blank" rel="noopener noreferrer">{{ policy_title|e }}</a></span>
       </label>
       <div id="error-qo-agree" class="invalid-feedback"></div>
@@ -59,6 +70,7 @@
     <p class="ocn-quick-order-note"><i class="fa-solid fa-phone" aria-hidden="true"></i> <span>{{ text_manager }}</span></p>
     <button type="submit" id="button-qo-submit" class="btn btn-primary btn-lg ocn-quick-order-submit" disabled><i class="fa-solid fa-check" aria-hidden="true"></i> {{ button_submit }}</button>
   </form>
+  <div class="alert alert-warning m-3" role="alert" data-qo-changed tabindex="-1" hidden>{{ error_form_changed }}</div>
   <div class="ocn-quick-order-recovery" data-qo-recovery hidden>
     <p id="qo-retry-message" role="alert" class="mb-0">{{ text_retry }}</p>
     <button type="button" class="btn btn-primary btn-lg" data-qo-retry aria-describedby="qo-retry-message">{{ button_retry }}</button>

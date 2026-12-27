@@ -30,7 +30,7 @@ namespace {
 	$core = $argv[1] ?? dirname(__DIR__, 3) . '/upload';
 	$package = dirname(__DIR__) . '/ocn_quick_order.ocmod';
 	foreach (['engine/registry','engine/config','engine/model','engine/controller','library/mail'] as $file) require "$core/system/$file.php";
-	foreach (['system/library/fields','system/library/manager','catalog/model/module/quick_order','admin/controller/event/link'] as $file) require "$package/$file.php";
+	foreach (['system/library/fields','system/library/manager','system/library/protection','catalog/model/module/quick_order','admin/controller/event/link'] as $file) require "$package/$file.php";
 	set_error_handler(static function ($level, $message) { throw new ErrorException($message); });
 	function verify(bool $ok, string $label): void {
 		if (!$ok) throw new RuntimeException($label);
@@ -46,9 +46,14 @@ namespace {
 		public string $locale = 'en-gb';
 		public function model($route) { return $this; }
 		public function getSetting($group, $store) { return $this->settings; }
-		public function getExtensionByCode($type, $code) { return ['extension'=>'ocn_' . $code]; }
+		public bool $privacyInstalled = false;
+		public function getExtensionByCode($type, $code) {
+			if ($code === 'privacy' && !$this->privacyInstalled) return [];
+			return ['extension'=>'ocn_' . $code];
+		}
 		public function getExtensionsByType($type) { return [['extension'=>'opencart','code'=>'sub_total'],['extension'=>'opencart','code'=>'total']]; }
-		public function getInformation($id) { return ['title'=>'Policy','description'=>'Text']; }
+		public string $policy = 'Text';
+		public function getInformation($id) { return ['title'=>'Policy','description'=>$this->policy]; }
 		public function getOrderStatus($id) { return true; }
 		public function getLanguage($id) { return ['code'=>$this->locale,'status'=>1]; }
 		public function getCurrencyByCode($code) { return ['currency_id'=>1,'code'=>$code,'value'=>1,'decimal_place'=>2]; }
@@ -99,6 +104,10 @@ namespace {
 	foreach (['module_quick_order_status'=>1,'total_sub_total_status'=>1,'total_total_status'=>1,'config_encryption'=>'test',
 		'config_email'=>'shop@example.test','config_name'=>'Shop','config_mail_engine'=>'Capture'] as $key=>$value) $config->set($key, $value);
 	$model = new QuickOrder($r);
+	if (isset($argv[2]) && $argv[2] === '--protection') {
+		require __DIR__ . '/protection.php';
+		exit;
+	}
 	function submitTest(): array {
 		global $model, $s, $config, $lang, $package;
 		$s->receipt = Capture::$messages = Capture::$events = $s->log = [];

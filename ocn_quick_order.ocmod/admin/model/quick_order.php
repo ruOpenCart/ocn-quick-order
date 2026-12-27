@@ -2,6 +2,7 @@
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
 
 class QuickOrder extends \Opencart\System\Engine\Model {
 	private const CALLBACK_EN = 'Awaiting callback';
@@ -51,12 +52,14 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	 */
 	public function uninstall(): void {
 		if ($this->purge()) {
+			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_consent");
 			$this->db->query("DROP TABLE IF EXISTS `" . DB_PREFIX . "ocn_quick_order`");
 			$this->model_setting_setting->deleteSettingsByCode('ocn_quick_order_data');
 		}
 	}
 
 	public function ensureTable(): void {
+		Protection::install($this->db);
 		$this->db->query("CREATE TABLE IF NOT EXISTS " . DB_PREFIX . "ocn_quick_order (
 			request_key CHAR(64) NOT NULL PRIMARY KEY,
 			store_id INT UNSIGNED NOT NULL,
@@ -70,6 +73,13 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			KEY by_phone (store_id,phone_hash,date_added),
 			KEY by_date (date_added)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+	}
+
+	public function consentFailures(int $storeId): array {
+		$table = DB_PREFIX . 'ocn_quick_order_consent';
+		if (!$this->db->query("SHOW TABLES LIKE '$table'")->num_rows) return [];
+		$rows = $this->db->query("SELECT order_id FROM $table WHERE store_id=$storeId AND consent_id=0 ORDER BY order_id DESC LIMIT 10")->rows;
+		return array_map('intval', array_column($rows, 'order_id'));
 	}
 
 	public function choices(int $storeId): array {
@@ -169,6 +179,16 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			return ['warning' => $this->language->get('error_save')];
 		}
 		$errors = $this->validateManager($settings);
+		if (Protection::read($settings) === null) {
+			foreach (Protection::DEFAULTS as $key => $default) {
+				$field = 'module_quick_order_' . $key;
+				if (array_key_exists($field, $settings) && Protection::read([$field => $settings[$field]]) === null) {
+					$error = explode('_', $key)[0];
+					$errors[$key] = $this->language->get('error_protection_' . $error);
+				}
+			}
+			if (!$errors) $errors['warning'] = $this->language->get('error_save');
+		}
 		if (Fields::read($settings) === null) $errors['fields'] = $this->language->get('error_fields');
 		$choices = $this->choices($storeId);
 		foreach (['order_status_id', 'information_id'] as $key) {

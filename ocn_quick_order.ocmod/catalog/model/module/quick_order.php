@@ -4,6 +4,7 @@ namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
 use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
+use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
 use Opencart\System\Library\Extension\OcnQuickOrder\ProductError;
 use RuntimeException;
 use Throwable;
@@ -38,6 +39,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$store = (int)$this->config->get('config_store_id');
 		$this->load->model('setting/setting');
 		$settings = $this->model_setting_setting->getSetting('module_quick_order', $store);
+		$protection = Protection::read($settings);
+		if ($protection === null) throw new DomainException('checkout');
 		$status = (int)($settings['module_quick_order_order_status_id'] ?? 0);
 		// The consent page of OCN Privacy stands in until the module has its own.
 		$info = (int)($settings['module_quick_order_information_id'] ?? 0) ?: $this->privacy();
@@ -96,7 +99,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$fields = Fields::read($settings);
 		if ($fields === null) throw new DomainException('checkout');
 		$fields = array_filter($fields, static fn($field) => $field['enabled']);
-		return compact('store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups', 'fields', 'settings');
+		return compact('store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups', 'fields', 'settings', 'protection');
 	}
 
 	private function sign(array $fields): string {
@@ -109,7 +112,14 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$context['policy']['title'], $context['policy']['description'] ?? ''];
 		// Preserve existing 1.0.2 forms until the visible fields actually change.
 		if ($context['fields']) $data[] = array_map(static fn($field) => $field['required'], $context['fields']);
+		if ($context['protection']['captcha']) $data[] = 'captcha';
 		return $this->sign($data);
+	}
+
+	private function challenge(string $nonce): array {
+		// Derive a separate question per signed form without overwriting other tabs.
+		$seed = $this->sign(['captcha', $nonce]);
+		return [1 + hexdec(substr($seed, 0, 4)) % 20, 1 + hexdec(substr($seed, 4, 4)) % 20];
 	}
 
 	public function form(int $id): array {
@@ -130,6 +140,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$token = $nonce . '.' . $this->formMac($id, $nonce, $context);
 		return [
 			'product_id' => $id,
+			'captcha' => $context['protection']['captcha'] ? implode(' + ', $this->challenge($nonce)) : '',
 			'token' => $token . '.' . $this->sign([$token, $id, $context['store'], $this->customer->getId()]),
 			'minimum' => max(1, (int)$context['product']['minimum']),
 			'maximum' => $maximum,
@@ -327,6 +338,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			|| (int)$parts[2] < time() - 3600 || (int)$parts[2] > time()) throw new DomainException('warning');
 
 		if ($submit) {
+			if (($post['website'] ?? '') !== '') throw new DomainException('warning');
 			$name = is_string($post['name'] ?? null) ? trim(html_entity_decode($post['name'], ENT_QUOTES, 'UTF-8')) : '';
 			$telephone = is_string($post['telephone'] ?? null) ? trim($post['telephone']) : '';
 			$digits = preg_replace('/\D/', '', $telephone);
@@ -364,14 +376,6 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				if (!$old['order_id'] || !hash_equals($old['phone_hash'], $phone)) throw new DomainException('limit');
 				return ['order_id' => (int)$old['order_id']];
 			}
-			if ($this->db->query("SELECT 1 FROM $table WHERE store_id=$store AND ip_hash='$ip'
-					AND date_added>DATE_SUB(NOW(), INTERVAL 10 MINUTE) LIMIT 4,1")->num_rows
-				|| $this->db->query("SELECT 1 FROM $table WHERE store_id=$store AND phone_hash='$phone'
-					AND date_added>DATE_SUB(NOW(), INTERVAL 1 HOUR) LIMIT 2,1")->num_rows
-				|| $this->db->query("SELECT 1 FROM $table WHERE store_id=$store AND phone_hash='$phone'
-					AND product_id=$id AND date_added>DATE_SUB(NOW(), INTERVAL 2 MINUTE) LIMIT 1")->num_rows) {
-				throw new DomainException('limit');
-			}
 			$this->db->query('START TRANSACTION');
 			try {
 				// Validate again under the lock, including variant stock and the
@@ -384,9 +388,22 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$context = $this->context($id);
 				if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');
 				[$values, $errors] = $this->additionalFields($context['fields'], $post);
+				$rules = $context['protection'];
+				if ($rules['captcha'] && ($post['captcha'] ?? '') !== (string)array_sum($this->challenge($parts[1]))) {
+					$errors['captcha'] = $this->language->get('error_captcha');
+				}
 				if ($errors) {
 					$this->db->query('ROLLBACK');
 					return ['error' => $errors];
+				}
+				$filters = ['ip' => "ip_hash='$ip'", 'phone' => "phone_hash='$phone'", 'product' => "phone_hash='$phone' AND product_id=$id"];
+				foreach ($filters as $type => $filter) {
+					$offset = $rules['limit_' . $type] - 1;
+					$minutes = $rules['minutes_' . $type];
+					if ($this->db->query("SELECT 1 FROM $table WHERE store_id=$store AND $filter
+						AND date_added>DATE_SUB(NOW(), INTERVAL $minutes MINUTE) LIMIT $offset,1")->num_rows) {
+						throw new DomainException('limit');
+					}
 				}
 				$quote = $this->calculate($context, $post, $token);
 				if (!is_string($post['signature'] ?? null) || !hash_equals($quote['preview']['signature'], $post['signature'])) throw new DomainException('changed');
@@ -408,7 +425,16 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 
 		// Only the creator reaches this point. Retries return the saved receipt
 		// above, even while a slow mail server is still handling the first request.
-		$this->logConsent($context, $name, $telephone, htmlspecialchars_decode($values['email'], ENT_COMPAT));
+		$this->logConsent($orderId, $context, $name, $telephone, htmlspecialchars_decode($values['email'], ENT_COMPAT));
+		if ($rules['retention_days']) {
+			$days = $rules['retention_days'];
+			try {
+				$this->db->query("DELETE r,c FROM $table r LEFT JOIN {$table}_consent c ON c.order_id=r.order_id AND c.store_id=r.store_id
+					WHERE r.store_id=$store AND r.date_added<DATE_SUB(NOW(), INTERVAL $days DAY)");
+			} catch (Throwable $error) {
+				$this->report("Quick order cleanup failed for store $store");
+			}
+		}
 		if (!empty($context['settings']['module_quick_order_manager_status'])) {
 			try {
 				(new Manager($this->registry))->notify($orderId, $context['settings'], $context['code'], $quote['preview'], $name, $telephone, $values);
@@ -420,9 +446,16 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	/** With OCN Privacy installed the consent joins its log with the text that was agreed to. A failure never undoes the order. */
-	private function logConsent(array $context, string $name, string $telephone, string $email): void {
+	private function logConsent(int $orderId, array $context, string $name, string $telephone, string $email): void {
+		$text = $consentId = 0;
+		$store = $context['store'];
+		$table = self::TABLE . '_consent';
 		try {
 			if (!$this->privacy()) return;
+			// Create a pending link first. Privacy can run DDL and must only be
+			// called after commit. Incomplete records remain visible to the admin.
+			if (!$this->db->query("SHOW TABLES LIKE '$table'")->num_rows) Protection::install($this->db);
+			$this->db->query("INSERT INTO $table (store_id,order_id,consent_id) VALUES ($store,$orderId,0)");
 			$this->load->model('extension/ocn_privacy/other/consent');
 			$policy = $context['policy'];
 			$consent = $this->model_extension_ocn_privacy_other_consent;
@@ -432,7 +465,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				'title' => $policy['title'],
 				'description' => $policy['description']
 			]);
-			$consent->addConsent([
+			if (!is_int($text) || $text < 1) throw new RuntimeException('Consent text missing');
+			$consentId = $consent->addConsent([
 				'consent_text_id' => $text,
 				'form' => 'quick_order',
 				'customer_id' => (int)$this->customer->getId(),
@@ -442,8 +476,19 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				'ip' => $this->request->server['REMOTE_ADDR'] ?? '',
 				'user_agent' => $this->request->server['HTTP_USER_AGENT'] ?? ''
 			]);
+			if (!is_int($consentId) || $consentId < 1) throw new RuntimeException('Consent missing');
+			$this->db->query("UPDATE $table SET consent_id=$consentId,consent_text_id=$text WHERE store_id=$store AND order_id=$orderId");
+			if ($this->db->countAffected() !== 1) throw new RuntimeException('Consent link missing');
 		} catch (Throwable $error) {
-			$this->log->write('Quick order consent log failed: ' . $error::class);
+			$this->report("Quick order #$orderId: consent log failed (" . $error::class . ')');
+		}
+	}
+
+	private function report(string $message): void {
+		try {
+			$this->log->write($message);
+		} catch (Throwable $ignored) {
+			// The order was already committed.
 		}
 	}
 

@@ -39,6 +39,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$key = $e->getMessage();
 			$field = in_array($key, ['quantity', 'option'], true) ? $key : 'warning';
 			$json = ['error' => [$field => $this->language->get('error_' . $key)]];
+			if ($key === 'form_changed') $json['form_changed'] = true;
 		} catch (Throwable $error) {
 			// SQL exceptions can contain contact details and session credentials.
 			$this->log->write('Quick order failed: ' . $error::class);

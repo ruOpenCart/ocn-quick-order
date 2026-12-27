@@ -2,6 +2,7 @@
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
 
 /**
  * Class QuickOrder
@@ -141,6 +142,13 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['choices'] = $this->model_extension_ocn_quick_order_quick_order->choices($id);
 		$data['status'] = !empty($settings['module_quick_order_status']);
 		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
+		$data['protection'] = Protection::read($settings) ?? Protection::DEFAULTS;
+		// The Kit requires explicit risk acknowledgement on both restore paths.
+		$labels = json_decode($this->language->get('history_labels'), true, 32, JSON_THROW_ON_ERROR);
+		foreach (['confirmRestore', 'confirmImport'] as $prompt) {
+			$labels[$prompt] .= "\n\n" . $this->language->get('confirm_restore_retention');
+		}
+		$data['quick_order_history_labels'] = json_encode($labels, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 		$data['manager_status'] = !empty($settings['module_quick_order_manager_status']);
 		$data['manager_emails'] = $settings['module_quick_order_manager_emails'] ?? '';
 		$data['manager_url'] = $settings['module_quick_order_manager_url'] ?? '';
@@ -151,6 +159,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['privacy'] = $data['choices']['privacy'];
 		$data['purge'] = $this->model_extension_ocn_quick_order_quick_order->purge();
 		$data['log_total'] = $this->model_extension_ocn_quick_order_quick_order->logTotal();
+		$data['consent_failures'] = $this->model_extension_ocn_quick_order_quick_order->consentFailures($id);
 
 		$this->load->model('extension/ocn_quick_order/kit/version');
 		$data['version_panel'] = $this->model_extension_ocn_quick_order_kit_version->panel(self::ROUTE);
@@ -243,9 +252,22 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			'module_quick_order_information_id' => $post['module_quick_order_information_id'] ?? 0
 		];
 
+		$this->load->model('setting/setting');
+		$current = $this->model_setting_setting->getSetting('module_quick_order', $id);
+		foreach (Protection::DEFAULTS as $key => $default) {
+			$field = 'module_quick_order_' . $key;
+			$settings[$field] = $post[$field] ?? $current[$field] ?? $default;
+		}
+
 		$this->load->model('extension/ocn_quick_order/quick_order');
 		$model = $this->model_extension_ocn_quick_order_quick_order;
 		$errors = $model->validate($settings, $id);
+		$protection = Protection::read($settings);
+		$days = $protection['retention_days'] ?? 0;
+		$previous = Protection::read($current)['retention_days'] ?? 0;
+		if ($days && (!$previous || $days < $previous) && ($post['retention_ack'] ?? '') !== '1') {
+			$errors['retention_days'] = $this->language->get('confirm_retention') . ' ' . $this->language->get('error_retention_ack');
+		}
 		if (!empty($post['purge']) && ($post['ocn_risk_ack'] ?? '') !== '1') {
 			$errors['warning'] = $this->language->get('confirm_purge');
 		}
@@ -263,7 +285,6 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->load->model('extension/ocn_quick_order/kit/settings_history');
 		$history = $this->model_extension_ocn_quick_order_kit_settings_history;
 		$before = $history->read(self::HISTORY_KIND, $id, self::HISTORY_SOURCE);
-		$this->load->model('setting/setting');
 		$this->model_setting_setting->editSetting('module_quick_order', $settings, $id);
 		$history->record(self::HISTORY_KIND, $id, $before, self::HISTORY_SOURCE);
 		// One flag for the whole shop, kept outside "module_quick_order" (OpenCart wipes that group on removal).

@@ -20,7 +20,7 @@ function get(id) {
 }
 const emit = (node, type) => node.dispatchEvent(new Event(type, { cancelable: true }))
 const part = key => get('[data-qo-' + key + ']')
-const contacts = ['telephone', 'name', 'callback_time', 'email', 'comment'].map(get)
+const contacts = ['telephone', 'name', 'callback_time', 'email', 'comment', 'captcha'].map(get)
 const steps = ['-1', '1'].map(qoStep => ({ dataset: { qoStep }, addEventListener() {} }))
 const quantity = Object.assign(get('quantity'), {
   min: '1', max: '12', dataset: { ocnRequiredMessage: 'Whole number', minimumError: 'At least %d', maximumError: 'At most %d' }
@@ -62,6 +62,8 @@ Object.assign(get('callback_time'), { required: true, value: '   ', dataset: { o
 get('comment').value = '   '
 get('email').value = 'test@example.invalid'
 get('agree').checked = true
+Object.assign(get('captcha'), { required: true, value: '', dataset: { ocnRequiredMessage: 'Solve the sum' } })
+get('website').value = ''
 
 let timeout
 const calls = []
@@ -71,6 +73,7 @@ const replies = [
   { error: { quantity: 'Only one available' }, minimum: 1, maximum: 1 },
   { signature: 'price', total: '10', maximum: 1 },
   { signature: 'new-price', total: '20', minimum: 2, maximum: 5, options: [{ name: 'Note', value: 'First\n<second>' }] },
+  { error: { captcha: 'Incorrect answer' } },
   { error: { email: 'Check email', comment: 'Check comment' } },
   'timeout',
   { error: { warning: 'Busy' }, retryable: true },
@@ -154,7 +157,7 @@ assert.equal(part('options').children[0].children[1].textContent, 'First\n<secon
 assert.deepEqual(calls[2][1].slice(-purchase.options.length), purchase.options)
 assert.equal(steps[1].disabled, false)
 assert.equal(calls.length, 3)
-for (const [, data] of calls) assert.ok(!data.some(([key]) => contacts.some(field => field.name === key)))
+for (const [, data] of calls) assert.ok(!data.some(([key]) => key === 'website' || contacts.some(field => field.name === key)))
 calls.length = 0
 emit(form, 'submit')
 assert.ok(get('name').focused && get('name').scrolled)
@@ -163,6 +166,21 @@ emit(form, 'submit')
 assert.equal(calls.length, 0)
 assert.ok(get('callback_time').focused)
 get('callback_time').value = ' 14:00–16:00 '
+emit(form, 'submit')
+assert.equal(calls.length, 0)
+assert.equal(get('error-qo-captcha').textContent, 'Solve the sum')
+get('captcha').value = '21'
+get('captcha').focused = false
+emit(form, 'submit')
+await flush()
+assert.equal(get('error-qo-captcha').textContent, 'Incorrect answer')
+assert.ok(get('captcha').focused)
+assert.equal(Object.fromEntries(calls[0][1]).captcha, '21')
+assert.equal(Object.fromEntries(calls[0][1]).website, '')
+get('captcha').value = '20'
+emit(get('captcha'), 'input')
+assert.equal(get('error-qo-captcha').textContent, '')
+calls.length = 0
 emit(form, 'submit')
 await flush()
 assert.equal(get('error-qo-comment').textContent, 'Check comment')
@@ -176,6 +194,7 @@ assert.equal(calls.length, 2)
 assert.equal(Object.fromEntries(calls[1][1]).comment, 'Call first')
 assert.equal(Object.fromEntries(calls[1][1]).callback_time, '14:00–16:00')
 assert.equal(Object.fromEntries(calls[1][1]).email, 'new@example.invalid')
+assert.equal(Object.fromEntries(calls[1][1]).captcha, '20')
 assert.deepEqual(calls[1][1].filter(([name]) => name.startsWith('option[')), purchase.options)
 assert.equal(form.inert, true)
 assert.equal(emit(dialog, 'cancel'), false)
@@ -192,6 +211,7 @@ purchase.options = []
 form.dataset.token = 'changed'
 get('quantity').value = '9'
 get('telephone').value = '987654321'
+get('captcha').value = '42'
 emit(open, 'click')
 await flush()
 assert.equal(dialog.open, true)
@@ -209,4 +229,37 @@ assert.equal(part('order').textContent, 27)
 assert.equal(part('success').hidden, false)
 assert.equal(part('recovery').hidden, true)
 assert.equal(timeout, undefined)
-console.log('OK: option limits, quantity correction, configurable fields, validation, timeout, reopen, explicit retries and confirmed order')
+
+// Simulate a consent change on quote or submit, including reopening the stale dialog.
+for (const stage of ['quote', 'submit']) {
+  dialog.close()
+  quantity.min = '1'
+  form.hidden = false
+  part('success').hidden = true
+  part('changed').hidden = true
+  get('agree').checked = true
+  get('agree').disabled = false
+  purchase.checkValidity = () => true
+  calls.length = 0
+  if (stage === 'submit') replies.push({ signature: 'new', total: '10' })
+  replies.push({ form_changed: true, error: { warning: 'Reload' } })
+  emit(open, 'click')
+  await flush()
+  if (stage === 'submit') {
+    emit(form, 'submit')
+    await flush()
+  }
+  assert.equal(get('agree').checked, false)
+  assert.equal(get('agree').disabled, true)
+  assert.equal(get('[type="submit"]').disabled, true)
+  assert.equal(part('changed').hidden, false)
+  assert.equal(form.hidden, true)
+  const count = calls.length
+  dialog.close()
+  emit(open, 'click')
+  emit(quantity, 'input')
+  emit(form, 'submit')
+  await flush()
+  assert.equal(calls.length, count)
+}
+console.log('OK: options, fields, CAPTCHA, timeout, retry, success and consent changes')

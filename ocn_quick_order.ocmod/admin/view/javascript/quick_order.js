@@ -63,11 +63,17 @@
   const managerStatus = form.querySelector('#input-manager-status')
   const managerEmails = form.querySelector('[data-manager="manager_emails"]')
   const managerFields = [...form.querySelectorAll('[data-manager]')]
+  const protectionFields = [...form.querySelectorAll('[data-protection]')]
+  const captcha = form.querySelector('#input-captcha')
+  const retention = form.querySelector('#input-retention_days')
+  let savedDays = Number(retention?.defaultValue || 0)
   const snapshot = () => JSON.stringify([status.checked, purge.checked, ...fields.map(field => field.value),
     ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
-    managerStatus.checked, ...managerFields.map(field => field.value)])
+    managerStatus.checked, ...managerFields.map(field => field.value),
+    ...protectionFields.map(field => field === captcha ? field.checked : field.value)])
 
   function render() {
+    if (captcha) preview.querySelector('[data-preview-captcha]').hidden = !captcha.checked
     managerEmails.required = managerStatus.checked
     for (const field of fields) field.required = status.checked && !('optional' in field.dataset)
     preview.querySelector('[data-preview-disabled]').hidden = status.checked
@@ -92,21 +98,23 @@
   function showErrors(errors) {
     for (const field of fields) fieldError(field, errors[field.dataset.field])
     for (const field of managerFields) fieldError(field, errors[field.dataset.manager])
+    for (const field of protectionFields) fieldError(field, errors[field.dataset.protection])
+    const protection = protectionFields.find(field => errors[field.dataset.protection])
     const manager = managerFields.find(field => errors[field.dataset.manager])
     const first = fields.find(field => errors[field.dataset.field])
     fieldsError.hidden = !errors.fields
     fieldsError.textContent = errors.fields || ''
     const invalid = extras.find(row => row.sort.getAttribute('aria-invalid') === 'true')
-    const target = first || (errors.fields ? invalid?.sort || fieldsError : manager)
+    const target = first || (errors.fields ? invalid?.sort || fieldsError : manager || protection)
     const panel = target?.closest('[role="tabpanel"]')
     showTab(panel ? document.getElementById(panel.getAttribute('aria-labelledby')) : tabs[0])
     notify(errors.warning || (target ? '' : text.errorSave), 'danger')
     return target || message
   }
 
-  for (const control of [managerStatus, ...managerFields]) {
+  for (const control of [managerStatus, ...managerFields, ...protectionFields]) {
     control.addEventListener('input', () => {
-      managerEmails.required = managerStatus.checked
+      if (control === captcha || control === managerStatus) render()
       fieldError(control === managerStatus ? managerEmails : control, '')
       dirtyLabel.hidden = saved === snapshot()
       message.hidden = true
@@ -149,6 +157,11 @@
     for (const field of fields) {
       if (status.checked && field.value === '0' && !('optional' in field.dataset)) errors[field.dataset.field] = field.dataset.error
     }
+    for (const field of protectionFields) {
+      if (field !== captcha && (!field.validity.valid || !/^(0|[1-9]\d{0,3})$/.test(field.value))) {
+        errors[field.dataset.protection] = field.dataset.error
+      }
+    }
     if (Object.keys(errors).length) {
       showErrors(errors).focus()
       return
@@ -162,6 +175,11 @@
     if (purge.checked) {
       if (!purge.dataset.purge || !window.ocnRiskText || !window.confirm(purge.dataset.purge + '\n\n' + window.ocnRiskText)) return
       body.set('ocn_risk_ack', '1')
+    }
+    const days = retention?.valueAsNumber || 0
+    if (days > 0 && (!savedDays || days < savedDays)) {
+      if (!retention.dataset.confirm || !window.ocnRiskText || !window.confirm(retention.dataset.confirm + '\n\n' + window.ocnRiskText)) return
+      body.set('retention_ack', '1')
     }
     const close = event.submitter?.name === 'close'
     if (close) body.set('close', '1')
@@ -186,6 +204,7 @@
         return
       }
       saved = snapshot()
+      savedDays = days
       dirtyLabel.hidden = true
       historyPanel.dispatchEvent(new Event('ocn:settings-saved'))
       notify(data.success, 'success')
