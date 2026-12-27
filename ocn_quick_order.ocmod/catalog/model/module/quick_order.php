@@ -3,6 +3,7 @@ namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\ProductError;
 use RuntimeException;
 use Throwable;
 
@@ -73,14 +74,23 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 
 		$this->load->model('catalog/product');
 		$product = $this->model_catalog_product->getProduct($id);
-		if (!$product || $product['quantity'] < max(1, (int)$product['minimum'])) throw new DomainException('quantity');
+		if (!$product) throw new DomainException('quantity');
+		if ($product['master_id']) {
+			// Processing the order also subtracts the master stock when enabled.
+			$master = $this->db->query("SELECT quantity, subtract FROM " . DB_PREFIX . "product WHERE product_id=" . (int)$product['master_id'])->row;
+			if (!$master) throw new DomainException('checkout');
+			if ($master['subtract']) $product['quantity'] = min((int)$product['quantity'], (int)$master['quantity']);
+		}
+		if ($product['quantity'] < max(1, (int)$product['minimum'])) throw new DomainException('unavailable');
 		if ($this->model_catalog_product->getSubscriptions($id)
 			|| $this->db->query("SELECT 1 FROM " . DB_PREFIX . "product_to_download WHERE product_id=$id LIMIT 1")->num_rows) {
-			throw new DomainException('checkout');
+			throw new DomainException('unsupported');
 		}
 		$groups = $this->model_catalog_product->getOptions((int)($product['master_id'] ?: $id));
 		foreach ($groups as $group) {
-			if (!in_array($group['type'], ['select','radio','checkbox','date'], true)) throw new DomainException('checkout');
+			if (!in_array($group['type'], ['select','radio','checkbox','text','textarea','date','time','datetime'], true)) {
+				throw new DomainException('unsupported');
+			}
 		}
 		$fields = Fields::read($settings);
 		if ($fields === null) throw new DomainException('checkout');
@@ -103,7 +113,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 
 	public function form(int $id): array {
 		$context = $this->context($id);
-		$this->options($context, [], max(1, (int)$context['product']['minimum']), true);
+		[, , $maximum] = $this->options($context, [], max(1, (int)$context['product']['minimum']), true);
 		$nonce = time() . '-' . bin2hex(random_bytes(16));
 		$logged = $this->customer->isLogged();
 		$fields = [
@@ -121,11 +131,40 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'product_id' => $id,
 			'token' => $token . '.' . $this->sign([$token, $id, $context['store'], $this->customer->getId()]),
 			'minimum' => max(1, (int)$context['product']['minimum']),
-			'maximum' => (int)$context['product']['quantity'],
+			'maximum' => $maximum,
 			'information_id' => $context['info'],
 			'policy_title' => html_entity_decode($context['policy']['title'], ENT_QUOTES, 'UTF-8'),
 			'fields' => $fields
 		];
+	}
+
+	private function optionInput(array $group, mixed $choice): string {
+		if (!is_string($choice)) throw ProductError::option($group);
+		$type = $group['type'];
+		if ($type === 'text' || $type === 'textarea') {
+			// Request::clean already escaped the text. Keep the same value as the
+			// native cart for validation and storage; decode once for display.
+			$text = htmlspecialchars_decode($choice, ENT_COMPAT);
+			if (mb_strlen($text, 'UTF-8') > 500) throw ProductError::option($group, 'text_option');
+			if (!mb_check_encoding($text, 'UTF-8') || preg_match('/[<>\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $text)
+				|| ($type === 'text' && (strpbrk($text, "\r\n") !== false
+					|| (!empty($group['validation']) && !oc_validate_regex($choice, $group['validation']))))) {
+				throw ProductError::option($group);
+			}
+			return $choice;
+		}
+
+		$time = $choice;
+		if ($type !== 'time') {
+			$parts = explode('T', $choice, 2);
+			if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $parts[0], $m)
+				|| !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) throw ProductError::option($group);
+			if ($type === 'date' && count($parts) === 1) return $choice;
+			if ($type !== 'datetime') throw ProductError::option($group);
+			$time = $parts[1] ?? '';
+		}
+		if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/D', $time)) throw ProductError::option($group);
+		return $choice;
 	}
 
 	private function options(array $context, array $input, int $quantity, bool $preview = false): array {
@@ -133,34 +172,39 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$options = [];
 		$product = $context['product'];
 		$maximum = (int)$product['quantity'];
+		$minimum = max(1, (int)$product['minimum']);
 		foreach ($context['groups'] as $group) {
 			$key = (int)$group['product_option_id'];
 			$type = $group['type'];
-			$locked = isset($product['override']['variant'][$key]) || !empty($product['override'][$key]);
+			$locked = isset($product['override']['variant'][$key])
+				|| (!empty($product['override'][$key]) && !empty($product['variant'][$key]));
 			$choice = $locked ? ($product['variant'][$key] ?? '') : ($input[$key] ?? '');
 			unset($input[$key]);
 			$base = ['product_option_id' => $key, 'name' => $group['name'], 'type' => $type];
-			if ($choice === '' || $choice === []) {
-				if ($locked || (!$preview && $group['required'])) throw new DomainException('option');
-				if ($preview && $group['required'] && $type !== 'date') {
+			$enumerated = in_array($type, ['select', 'radio', 'checkbox'], true);
+			if ($choice === '' || ($type === 'checkbox' && $choice === []) || ($enumerated && $choice === '0')) {
+				if (($locked || !$preview) && $group['required']) throw ProductError::option($group, 'required_option');
+				if ($preview && $group['required'] && $enumerated) {
 					$available = array_filter($group['product_option_value'], static fn($value) => !$value['subtract'] || $value['quantity'] >= $quantity);
-					if (!$available) throw new DomainException('option');
+					if (!$available) throw new DomainException('unavailable');
 				}
 				continue;
 			}
-			if ($type === 'date') {
-				if (!is_string($choice) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $choice, $m)
-					|| !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) throw new DomainException('option');
-				$options[] = ['product_option_value_id' => 0, 'value' => $choice] + $base;
+			if (!$enumerated) {
+				// The native add-to-cart route filters out a lone zero. Never
+				// silently discard a customer's nonempty customisation.
+				if ($choice === '0') throw ProductError::option($group);
+				$options[] = ['product_option_value_id' => 0, 'value' => $this->optionInput($group, $choice)] + $base;
 				continue;
 			}
-			if (($type === 'checkbox') !== is_array($choice)) throw new DomainException('option');
+			if (($type === 'checkbox') !== is_array($choice)) throw ProductError::option($group);
 			$values = array_column($group['product_option_value'], null, 'product_option_value_id');
 			foreach ((array)$choice as $valueId) {
-				if ((!is_int($valueId) && !is_string($valueId)) || !isset($values[$valueId])) throw new DomainException('option');
+				if ((!is_int($valueId) && !is_string($valueId)) || !isset($values[$valueId])) throw ProductError::option($group);
 				$value = $values[$valueId];
 				unset($values[$valueId]);
 				if ($value['subtract']) $maximum = min($maximum, (int)$value['quantity']);
+				if ($maximum < $minimum) throw ProductError::option($group, 'stock_option');
 				$options[] = ['product_option_value_id' => (int)$valueId, 'value' => $value['name']] + $base;
 				$extra += match ($value['price_prefix']) {
 					'+' => (float)$value['price'],
@@ -170,8 +214,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			}
 		}
 		if ($input) throw new DomainException('option');
-		if ($maximum < max(1, (int)$product['minimum'])) throw new DomainException('option');
-		if ($quantity > $maximum) throw new DomainException('quantity', $maximum);
+		if ($quantity > $maximum) throw ProductError::quantity($minimum, $maximum, false);
 		return [$options, $extra, $maximum];
 	}
 
@@ -179,7 +222,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$product = $context['product'];
 		$id = (int)$product['product_id'];
 		$quantity = filter_var($post['quantity'] ?? null, FILTER_VALIDATE_INT);
-		if ($quantity < max(1, (int)$product['minimum'])) throw new DomainException('quantity');
+		$minimum = max(1, (int)$product['minimum']);
+		if ($quantity === false) throw new DomainException('quantity');
+		if ($quantity < $minimum) throw ProductError::quantity($minimum, (int)$product['quantity'], true);
 		if (!is_array($post['option'] ?? []) || !empty($post['subscription_plan_id'])) throw new DomainException('option');
 		[$options, $extra, $maximum] = $this->options($context, $post['option'] ?? [], $quantity);
 
@@ -195,7 +240,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$base = (float)$row['base'] + $extra;
 		$amount = (float)$row['price'];
 		$price = match ($row['type']) {
-			'P' => $base - $base * $amount / 100,
+			'P' => $base - $base * ($amount / 100),
 			'F' => $amount + $extra,
 			'S' => $base - $amount,
 			default => $base
@@ -204,6 +249,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$taxId = (int)$product['tax_class_id'];
 		$subtotal = $price * $quantity;
 		$total = $subtotal;
+		$lineTax = 0.0;
 		$totals = [$this->totalRow('sub_total', $this->language->get('text_quick_subtotal'), $subtotal)];
 		if (isset($context['totals']['tax'])) {
 			foreach ($this->tax->getRates($price, $taxId) as $rate) {
@@ -211,6 +257,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				if ($tax <= 0) continue;
 				$totals[] = $this->totalRow('tax', $rate['name'], $tax);
 				$total += $tax;
+				$lineTax += $tax;
 			}
 		}
 		if ($total <= 0 || $total >= 100000000000) throw new DomainException('checkout');
@@ -220,7 +267,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$line = [
 			'product_id' => $id, 'master_id' => (int)$product['master_id'], 'name' => $product['name'], 'model' => $product['model'],
 			'quantity' => $quantity, 'option' => $options, 'price' => $price, 'total' => $subtotal,
-			'tax' => $this->tax->getTax($subtotal, $taxId) / $quantity, 'reward' => (int)$product['reward'] * $quantity
+			'tax' => $lineTax / $quantity, 'reward' => (int)$product['reward'] * $quantity
 		];
 		$currency = $context['currency'];
 		$signature = $this->sign([$token, $context['status'], $group, $line, $totals, $context['code'], $currency['code'], $currency['value']]);
@@ -231,6 +278,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$roundedUnit = round($unit * $currency['value'], $precision);
 		$showUnit = round($roundedUnit * $quantity, $precision) === round($total * $currency['value'], $precision);
 		$preview = [
+			'minimum' => $minimum,
 			'maximum' => $maximum,
 			'name' => html_entity_decode($line['name'], ENT_QUOTES, 'UTF-8'), 'quantity' => $quantity,
 			'options' => array_map(static fn($item) => [
@@ -330,6 +378,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$product = $this->db->query("SELECT master_id FROM " . DB_PREFIX . "product WHERE product_id=$id FOR UPDATE")->row;
 				if (!$product) throw new DomainException('quantity');
 				$master = (int)($product['master_id'] ?: $id);
+				if ($master !== $id) $this->db->query("SELECT product_id FROM " . DB_PREFIX . "product WHERE product_id=$master FOR UPDATE");
 				$this->db->query("SELECT product_option_value_id FROM " . DB_PREFIX . "product_option_value WHERE product_id=$master FOR UPDATE");
 				$context = $this->context($id);
 				if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');

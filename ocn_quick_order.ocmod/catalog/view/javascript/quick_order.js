@@ -44,8 +44,14 @@
     const retry = node('retry')
     const edit = node('edit')
     const unit = node('unit')
-    const choices = () => purchase.querySelector('[name^="option["]:not([type=hidden]):not(:disabled)')
-    let timer, signature, pending, revision = 0, saving = false
+    let timer, signature, pending, optionId, revision = 0, saving = false
+
+    function choice() {
+      const fields = [...purchase.querySelectorAll('[name^="option["]:not([type=hidden]):not(:disabled)')]
+      const name = 'option[' + optionId + ']'
+      const group = fields.filter(field => field.name === name || field.name === name + '[]')
+      return group.find(field => field.checked) || group[0] || fields[0]
+    }
 
     // Shows or clears the message under a field.
     function feedback(field, message) {
@@ -70,7 +76,7 @@
       return body
     }
 
-    function errors(error) {
+    function errors(error, id) {
       const notice = typeof error === 'string' ? error : error?.warning || error?.option
       let first
       for (const field of [quantity, ...contacts, agree]) {
@@ -80,7 +86,13 @@
       }
       warning.hidden = !notice && !!first
       warning.textContent = notice || form.dataset.failure
-      reveal(first || warning)
+      if (error?.option && !edit.hidden) {
+        optionId = id
+        edit.setAttribute('aria-describedby', 'qo-warning')
+        reveal(edit)
+      } else {
+        reveal(first || warning)
+      }
     }
 
     function reveal(target) {
@@ -109,7 +121,8 @@
       submit.disabled = true
     }
 
-    function updateLimits(maximum) {
+    function updateLimits({ minimum, maximum } = {}) {
+      if (Number.isInteger(minimum) && minimum > 0) quantity.min = String(minimum)
       if (Number.isInteger(maximum) && maximum >= 0) quantity.max = String(maximum)
       const message = range.dataset.minimum + ' ' + quantity.min + ' · ' + range.dataset.maximum + ' ' + quantity.max
       if (message !== range.textContent) range.textContent = message
@@ -123,12 +136,18 @@
     function quote(delay = 0) {
       cancelQuote()
       const current = revision
+      optionId = undefined
+      edit.removeAttribute('aria-describedby')
       warning.hidden = true
       unit.hidden = true
       node('total').textContent = '—'
       updateLimits()
       if (!quantity.validity.valid) {
-        feedback(quantity, quantity.dataset.ocnRequiredMessage)
+        const { rangeUnderflow, rangeOverflow } = quantity.validity
+        let message = quantity.dataset.ocnRequiredMessage
+        if (rangeUnderflow) message = quantity.dataset.minimumError.replace('%d', quantity.min)
+        if (rangeOverflow) message = quantity.dataset.maximumError.replace('%d', quantity.max)
+        feedback(quantity, message)
         return
       }
       feedback(quantity, '')
@@ -136,11 +155,11 @@
       timer = setTimeout(async () => {
         const json = await request(form.dataset.quote, selection())
         if (current !== revision || !dialog.open || !dialog.isConnected) return
-        updateLimits(json?.maximum)
+        if (json) updateLimits(json)
         if (!json?.signature || !json.total || json.error) {
           node('total').textContent = '—'
           if (json?.error?.option) range.textContent = ''
-          errors(json?.error || (json ? null : form.dataset.failure))
+          errors(json?.error || (json ? null : form.dataset.failure), json?.option_id)
           return
         }
         node('product').textContent = json.name
@@ -169,7 +188,7 @@
       // Limits for a previous option must not prevent checking a different selection.
       quantity.max = productMax
       quantity.value = sourceQty ? sourceQty.value : quantity.min
-      edit.hidden = !choices()
+      edit.hidden = !choice()
       node('product').textContent = document.querySelector('#product-info h1')?.textContent.trim() || ''
       showOptions([])
       quote()
@@ -181,9 +200,8 @@
         sourceQty.dispatchEvent(new Event('input', { bubbles: true }))
       }
       dialog.close()
-      const target = choices()
-      target?.focus({ preventScroll: true })
-      target?.scrollIntoView({ block: 'center' })
+      const target = choice()
+      if (target) reveal(target)
     })
     for (const button of dialog.querySelectorAll('[data-qo-close]')) {
       button.addEventListener('click', () => { if (!saving) dialog.close() })
@@ -285,10 +303,10 @@
           cancelQuote()
           node('total').textContent = '—'
           unit.hidden = true
-          updateLimits(json.maximum)
+          updateLimits(json)
           if (json.error.option) range.textContent = ''
         }
-        errors(json.error)
+        errors(json.error, json.option_id)
       }
     }
     open.disabled = false

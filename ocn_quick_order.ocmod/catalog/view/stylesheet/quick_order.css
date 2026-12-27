@@ -70,7 +70,7 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
 .ocn-quick-order-dialog :is(small, [data-qo-options], .ocn-quick-order-note) { color: var(--qo-muted); font-size: .875rem; }
 .ocn-quick-order-dialog [data-qo-options] { margin: .375rem 0 0; }
 .ocn-quick-order-dialog [data-qo-options] dt { display: inline; font-weight: 400; }
-.ocn-quick-order-dialog [data-qo-options] dd { display: inline; margin: 0; }
+.ocn-quick-order-dialog [data-qo-options] dd { display: inline; margin: 0; white-space: pre-wrap; }
 .ocn-quick-order-edit { color: var(--qo-accent); padding-inline: 0; font-weight: 600; }
 .ocn-quick-order-dialog .form-label { font-weight: 600; margin-bottom: .375rem; }
 .ocn-quick-order-dialog .form-control { min-height: 44px; }

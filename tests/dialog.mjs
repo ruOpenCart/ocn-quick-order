@@ -9,9 +9,11 @@ const nodes = new Map()
 function get(id) {
   if (!nodes.has(id)) nodes.set(id, Object.assign(new EventTarget(), {
     name: id, textContent: '', dataset: {}, hidden: true, validity: { valid: true },
-    classList: { toggle() {} }, setAttribute() {}, removeAttribute() {}, getAttribute() {},
+    classList: { toggle() {} }, attributes: {},
+    setAttribute(key, value) { this.attributes[key] = value }, removeAttribute(key) { delete this.attributes[key] },
     setCustomValidity(message) { this.validity.valid = !message },
-    querySelector: get, querySelectorAll: () => [], replaceChildren() {}, reset() {},
+    querySelector: get, querySelectorAll: () => [], replaceChildren() { this.children = [] },
+    append(child) { this.children.push(child) }, reset() {},
     focus() { this.focused = true }, scrollIntoView() { this.scrolled = true }
   }))
   return nodes.get(id)
@@ -21,10 +23,14 @@ const part = key => get('[data-qo-' + key + ']')
 const contacts = ['telephone', 'name', 'callback_time', 'email', 'comment'].map(get)
 const steps = ['-1', '1'].map(qoStep => ({ dataset: { qoStep }, addEventListener() {} }))
 const quantity = Object.assign(get('quantity'), {
-  min: '1', max: '12', dataset: { ocnRequiredMessage: 'Check stock' }
+  min: '1', max: '12', dataset: { ocnRequiredMessage: 'Whole number', minimumError: 'At least %d', maximumError: 'At most %d' }
 })
 Object.defineProperty(quantity, 'valueAsNumber', { get() { return Number(this.value) } })
-Object.defineProperty(quantity, 'validity', { get() { return { valid: this.valueAsNumber >= Number(this.min) && this.valueAsNumber <= Number(this.max) } } })
+Object.defineProperty(quantity, 'validity', { get() {
+  const rangeUnderflow = this.valueAsNumber < Number(this.min)
+  const rangeOverflow = this.valueAsNumber > Number(this.max)
+  return { valid: !rangeUnderflow && !rangeOverflow && Number.isInteger(this.valueAsNumber), rangeUnderflow, rangeOverflow }
+} })
 part('range').dataset = { minimum: 'Minimum', maximum: 'Available' }
 const open = get('ocn-quick-order-open')
 const viewport = Object.assign(new EventTarget(), { height: 640, offsetTop: 0, scale: 1 })
@@ -42,9 +48,11 @@ const form = Object.assign(get('ocn-quick-order-form'), {
   elements: { namedItem: get }, closest: () => dialog, action: 'submit', hidden: false,
   dataset: { token: 'original', quote: 'quote', product: '5' }
 })
+const checkbox = Object.assign(get('checked'), { name: 'option[7][]', checked: true })
+const radio = Object.assign(get('radio'), { name: 'option[8]' })
 const purchase = Object.assign(get('form-product'), {
   elements: { namedItem: () => ({ value: '2', dispatchEvent() {} }) }, checkValidity: () => true,
-  querySelector: () => null,
+  querySelectorAll: () => [get('option[1]'), get('option[7][]'), checkbox, radio],
   options: [['option[1][]', '3'], ['option[1][]', '4']]
 })
 get('telephone').value = '123456789'
@@ -58,15 +66,17 @@ get('agree').checked = true
 let timeout
 const calls = []
 const replies = [
-  { error: { quantity: 'Only one available' }, maximum: 1 },
+  { error: { option: 'Out of stock' }, option_id: 7 },
+  { error: { option: 'Please select' }, option_id: 8 },
+  { error: { quantity: 'Only one available' }, minimum: 1, maximum: 1 },
   { signature: 'price', total: '10', maximum: 1 },
-  { signature: 'new-price', total: '20', maximum: 5 },
+  { signature: 'new-price', total: '20', minimum: 2, maximum: 5, options: [{ name: 'Note', value: 'First\n<second>' }] },
   { error: { email: 'Check email', comment: 'Check comment' } },
   'timeout',
   { error: { warning: 'Busy' }, retryable: true },
   { success: 'Done', order_id: 27 }
 ]
-const document = { getElementById: get, querySelector: get }
+const document = { getElementById: get, querySelector: get, createElement: () => ({ append(...items) { this.children = items } }) }
 runInNewContext(script, {
   document, visualViewport: viewport, innerHeight: 640,
   MutationObserver: class { observe() {} },
@@ -91,8 +101,19 @@ runInNewContext(script, {
   }
 })
 
+for (const target of [checkbox, radio]) {
+  emit(open, 'click')
+  await flush()
+  assert.equal(part('edit').attributes['aria-describedby'], 'qo-warning')
+  assert.ok(part('edit').focused)
+  emit(part('edit'), 'click')
+  assert.ok(target.focused && target.scrolled)
+}
+assert.equal(get('option[1]').focused, undefined)
+calls.length = 0
 emit(open, 'click')
 await flush()
+assert.equal(part('edit').attributes['aria-describedby'], undefined)
 document.activeElement = get('comment')
 Object.assign(document.activeElement, {
   matches: () => true, getBoundingClientRect: () => ({ top: 380, bottom: 460 })
@@ -111,16 +132,26 @@ assert.equal(get('error-qo-quantity').textContent, 'Only one available')
 assert.equal(steps[1].disabled, true)
 assert.equal(steps[0].disabled, false)
 assert.equal(get('[type="submit"]').disabled, true)
+for (const [value, message] of [['0', 'At least 1'], ['3', 'At most 1']]) {
+  quantity.value = value
+  emit(quantity, 'input')
+  assert.equal(get('error-qo-quantity').textContent, message)
+}
 quantity.value = '1'
 emit(quantity, 'input')
 await flush()
 assert.equal(get('[type="submit"]').disabled, false)
 assert.equal(part('range').textContent, 'Minimum 1 · Available 1')
 emit(part('edit'), 'click')
-purchase.options = [['option[1][]', '6'], ['option[1][]', '7']]
+purchase.options = [['option[1][]', '6'], ['option[1][]', '7'], ['option[2]', 'Text'], ['option[3]', 'First\n<second>'],
+  ['option[4]', '12:30'], ['option[5]', '2026-12-27T12:30']]
 emit(open, 'click')
 await flush()
 assert.equal(quantity.max, '5', 'reopening must clear previous option limit')
+assert.equal(quantity.min, '2')
+assert.equal(steps[0].disabled, true)
+assert.equal(part('options').children[0].children[1].textContent, 'First\n<second>')
+assert.deepEqual(calls[2][1].slice(-purchase.options.length), purchase.options)
 assert.equal(steps[1].disabled, false)
 assert.equal(calls.length, 3)
 for (const [, data] of calls) assert.ok(!data.some(([key]) => contacts.some(field => field.name === key)))
@@ -145,6 +176,7 @@ assert.equal(calls.length, 2)
 assert.equal(Object.fromEntries(calls[1][1]).comment, 'Call first')
 assert.equal(Object.fromEntries(calls[1][1]).callback_time, '14:00–16:00')
 assert.equal(Object.fromEntries(calls[1][1]).email, 'new@example.invalid')
+assert.deepEqual(calls[1][1].filter(([name]) => name.startsWith('option[')), purchase.options)
 assert.equal(form.inert, true)
 assert.equal(emit(dialog, 'cancel'), false)
 timeout()

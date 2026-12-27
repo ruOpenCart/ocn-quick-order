@@ -46,6 +46,7 @@ class Button extends \Opencart\System\Engine\Controller {
 		$id = (int)($data['product_id'] ?? 0);
 
 		if ($id < 1 || !$this->config->get('module_quick_order_status') || str_contains($output, 'id="ocn-quick-order-open"')
+			|| str_contains($output, 'id="ocn-quick-order-note"')
 			|| !preg_match('~<form\b[^>]*\bid="form-product"[^>]*>.*?</form>~s', $output, $match, PREG_OFFSET_CAPTURE)) {
 			return;
 		}
@@ -54,7 +55,16 @@ class Button extends \Opencart\System\Engine\Controller {
 
 		try {
 			$form = $this->model_extension_ocn_quick_order_module_quick_order->form($id);
-		} catch (DomainException) {
+		} catch (DomainException $error) {
+			$key = $error->getMessage();
+			if (in_array($key, ['unsupported', 'unavailable', 'stock_option'], true)) {
+				$this->load->language(self::ROUTE, 'ocn_quick_order');
+				$text = $this->language->all('ocn_quick_order');
+				$reason = $text[$key === 'unsupported' ? 'error_unsupported' : 'error_unavailable'];
+				$end = $match[0][1] + strlen($match[0][0]);
+				$note = '<p class="form-text" id="ocn-quick-order-note">' . htmlspecialchars($reason, ENT_QUOTES, 'UTF-8') . '</p>';
+				$output = substr_replace($output, $note, $end, 0);
+			}
 			return;
 		}
 

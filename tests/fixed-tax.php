@@ -92,6 +92,7 @@ check(!$log, 'no other errors in error.log', array_slice($log, 0, 3));
 if (!$failed && isset($argv[3])) {
 	require __DIR__ . '/reliability.php';
 	require __DIR__ . '/fields.php';
+	require __DIR__ . '/products.php';
 }
 echo "=== OK $passed, FAIL $failed\n";
 exit($failed ? 1 : 0);

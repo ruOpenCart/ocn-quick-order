@@ -2,6 +2,7 @@
 namespace Opencart\Catalog\Controller\Extension\OcnQuickOrder\Module;
 
 use DomainException;
+use Opencart\System\Library\Extension\OcnQuickOrder\ProductError;
 use Throwable;
 
 /**
@@ -31,11 +32,13 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$json = $this->model_extension_ocn_quick_order_module_quick_order->process($this->request->post, $submit);
 			if (!empty($json['retryable'])) $json['error']['warning'] = $this->language->get('text_retry');
 			if (isset($json['order_id'])) $json['success'] = $this->language->get('text_success');
+		} catch (ProductError $e) {
+			$field = isset($e->details['option_id']) ? 'option' : 'quantity';
+			$json = ['error' => [$field => sprintf($this->language->get('error_' . $e->getMessage()), $e->argument)]] + $e->details;
 		} catch (DomainException $e) {
 			$key = $e->getMessage();
 			$field = in_array($key, ['quantity', 'option'], true) ? $key : 'warning';
 			$json = ['error' => [$field => $this->language->get('error_' . $key)]];
-			if ($field === 'quantity' && $e->getCode() > 0) $json['maximum'] = $e->getCode();
 		} catch (Throwable $error) {
 			// SQL exceptions can contain contact details and session credentials.
 			$this->log->write('Quick order failed: ' . $error::class);

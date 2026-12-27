@@ -13,7 +13,8 @@
       <div class="ocn-quick-order-totals">
         <div class="input-group ocn-quick-order-stepper">
           <button type="button" class="btn btn-outline-secondary" data-qo-step="-1" aria-label="{{ entry_quantity }} −1" aria-controls="input-qo-quantity"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
-          <input type="number" name="quantity" id="input-qo-quantity" class="form-control" step="1" min="{{ minimum }}" max="{{ maximum }}" value="{{ minimum }}" inputmode="numeric" required aria-label="{{ entry_quantity }}" aria-describedby="qo-range error-qo-quantity" data-ocn-required-message="{{ error_quantity|e }}"/>
+          <input type="number" name="quantity" id="input-qo-quantity" class="form-control" step="1" min="{{ minimum }}" max="{{ maximum }}" value="{{ minimum }}" inputmode="numeric" required aria-label="{{ entry_quantity }}" aria-describedby="qo-range error-qo-quantity"
+                 data-minimum-error="{{ error_minimum|e }}" data-maximum-error="{{ error_maximum|e }}" data-ocn-required-message="{{ error_quantity|e }}"/>
           <button type="button" class="btn btn-outline-secondary" data-qo-step="1" aria-label="{{ entry_quantity }} +1" aria-controls="input-qo-quantity"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
         </div>
         <div class="ocn-quick-order-total" aria-live="polite" aria-atomic="true">
@@ -25,7 +26,7 @@
       <small id="qo-range" class="d-block" data-qo-range data-minimum="{{ text_minimum|e }}" data-maximum="{{ text_maximum|e }}" aria-live="polite"></small>
       <div id="error-qo-quantity" class="invalid-feedback" role="alert"></div>
     </div>
-    <div class="alert alert-danger mb-0" role="alert" tabindex="-1" data-qo-warning hidden></div>
+    <div id="qo-warning" class="alert alert-danger mb-0" role="alert" tabindex="-1" data-qo-warning hidden></div>
     {% set inputs = {
       'name': {label: entry_name, type: 'text', autocomplete: 'name', size: 32, error: error_name},
       'telephone': {label: entry_telephone, type: 'tel', autocomplete: 'tel', size: 32, error: error_telephone},

@@ -1,4 +1,6 @@
 <?php
+$_['error_unsupported'] = 'Use the cart to order products with subscriptions, files or unsupported options.';
+$_['error_unavailable'] = 'Quick order is unavailable. The product or variant has insufficient stock for the minimum order.';
 $_['button_quick_order'] = 'Buy in one click';
 $_['heading_title'] = 'Quick order';
 $_['button_submit'] = 'Place order';
@@ -29,7 +31,13 @@ $_['error_warning'] = 'We could not verify your order. Refresh the page and try 
 $_['error_agree'] = 'Please agree to the processing of your personal data.';
 $_['error_name'] = 'Enter a name of up to 32 characters containing at least one letter.';
 $_['error_telephone'] = 'Enter 7–15 digits. Spaces, brackets, hyphens and a leading plus sign are allowed.';
-$_['error_quantity'] = 'Check the minimum quantity and available stock.';
+$_['error_quantity'] = 'Enter a whole number for the quantity.';
+$_['error_minimum'] = 'The minimum order quantity is %d.';
+$_['error_maximum'] = 'At most %d available. Reduce the quantity.';
+$_['error_required_option'] = 'Provide a value for the required option “%s”.';
+$_['error_invalid_option'] = 'Check the value of the “%s” option.';
+$_['error_stock_option'] = 'Insufficient stock for “%s”. Choose a different value.';
+$_['error_text_option'] = 'Enter up to 500 characters for “%s”.';
 $_['error_option'] = 'Choose available values for the required product options.';
 $_['error_checkout'] = 'Please use the regular shopping cart checkout for this product.';
 $_['error_form_changed'] = 'The order form or consent text has changed. Reload the product page and check your details again.';
