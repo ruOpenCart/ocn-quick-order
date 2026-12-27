@@ -124,6 +124,43 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		return !empty($setting['other_privacy_status']) && !empty($setting['other_privacy_consent_status']) ? (int)($setting['other_privacy_consent_information_id'] ?? 0) : 0;
 	}
 
+	public const MANAGER_TAGS = [
+		'{order_id}', '{store}', '{name}', '{telephone}', '{email}', '{product}', '{options}',
+		'{quantity}', '{total}', '{comment}', '{callback_time}', '{link}'
+	];
+
+	private function validateManager(array $settings): array {
+		$errors = [];
+		$enabled = $settings['module_quick_order_manager_status'] ?? '0';
+		$emails = $settings['module_quick_order_manager_emails'] ?? '';
+		$url = $settings['module_quick_order_manager_url'] ?? '';
+		$templates = $settings['module_quick_order_manager_templates'] ?? [];
+		if (!in_array($enabled, [0, 1, '0', '1'], true)) $errors['warning'] = $this->language->get('error_save');
+
+		if (!is_string($emails) || ($enabled && $emails === '') || ($emails !== '' && (
+			preg_match('/[\r\n\x00]/', $emails) || substr_count($emails, ',') >= 10
+			|| array_filter(explode(',', $emails), static fn(string $email): bool => !filter_var(trim($email), FILTER_VALIDATE_EMAIL))
+		))) {
+			$errors['manager_emails'] = $this->language->get('error_manager_emails');
+		}
+
+		if (!is_string($url) || ($url !== '' && !\Opencart\System\Library\Extension\OcnQuickOrder\Manager::validUrl($url))) {
+			$errors['manager_url'] = $this->language->get('error_manager_url');
+		}
+
+		if (!is_array($templates) || array_diff_key($templates, ['ru-ru' => 1, 'en-gb' => 1])) {
+			$errors['warning'] = $this->language->get('error_save');
+		} else {
+			foreach ($templates as $code => $body) {
+				if (!is_string($body) || mb_strlen($body, 'UTF-8') > 4000
+					|| preg_match('/[{}\x00]/', str_replace(self::MANAGER_TAGS, '', $body))) {
+					$errors['manager_template_' . $code] = $this->language->get('error_manager_template');
+				}
+			}
+		}
+		return $errors;
+	}
+
 	// Shared by the editor and the settings history when restoring a backup.
 	public function validate(array $settings, int $storeId): array {
 		if (!$settings) return [];
@@ -131,7 +168,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		if (!in_array($status, [0, 1, '0', '1'], true)) {
 			return ['warning' => $this->language->get('error_save')];
 		}
-		$errors = [];
+		$errors = $this->validateManager($settings);
 		if (Fields::read($settings) === null) $errors['fields'] = $this->language->get('error_fields');
 		$choices = $this->choices($storeId);
 		foreach (['order_status_id', 'information_id'] as $key) {

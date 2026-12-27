@@ -47,3 +47,5 @@ $_['text_success'] = 'Order received. We will call you to confirm the details.';
 $_['text_order_comment'] = 'Quick order. Confirm items, delivery options, delivery cost and payment by phone.';
 $_['text_quick_subtotal'] = 'Subtotal';
 $_['text_quick_total'] = 'Total';
+$_['text_manager_subject'] = '{store} — Quick order #{order_id}';
+$_['text_manager_body'] = "Quick order #{order_id}\n{name} · {telephone} · {email}\nCall time — {callback_time}\n\n{product} × {quantity}\n{options}\nTotal before delivery — {total}\nComment — {comment}\n\nConfirm delivery and payment with the customer.\n{link}";

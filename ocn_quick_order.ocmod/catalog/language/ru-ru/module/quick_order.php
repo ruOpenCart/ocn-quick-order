@@ -1,4 +1,6 @@
 <?php
+$_['text_manager_subject'] = '{store} — Быстрый заказ №{order_id}';
+$_['text_manager_body'] = "Быстрый заказ №{order_id}\n{name} · {telephone} · {email}\nВремя звонка — {callback_time}\n\n{product} × {quantity}\n{options}\nСумма без доставки — {total}\nКомментарий — {comment}\n\nСогласуйте с покупателем доставку и оплату.\n{link}";
 $_['button_quick_order'] = 'Купить в один клик';
 $_['heading_title'] = 'Быстрый заказ';
 $_['button_submit'] = 'Оформить заказ';

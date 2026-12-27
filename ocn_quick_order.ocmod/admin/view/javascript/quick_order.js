@@ -60,10 +60,15 @@
   const fieldsError = form.querySelector('#error-fields')
   const actions = container.querySelector('.quick_order-actions')
   const purge = form.querySelector('[data-purge]')
-  const snapshot = () => [status.checked, purge.checked, ...fields.map(field => field.value),
-    ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value])].join('/')
+  const managerStatus = form.querySelector('#input-manager-status')
+  const managerEmails = form.querySelector('[data-manager="manager_emails"]')
+  const managerFields = [...form.querySelectorAll('[data-manager]')]
+  const snapshot = () => JSON.stringify([status.checked, purge.checked, ...fields.map(field => field.value),
+    ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
+    managerStatus.checked, ...managerFields.map(field => field.value)])
 
   function render() {
+    managerEmails.required = managerStatus.checked
     for (const field of fields) field.required = status.checked && !('optional' in field.dataset)
     preview.querySelector('[data-preview-disabled]').hidden = status.checked
     preview.querySelector('[data-preview-article]').textContent = fields[1].selectedOptions[0].textContent.replace(/ \(.*\)$/, '')
@@ -86,13 +91,26 @@
 
   function showErrors(errors) {
     for (const field of fields) fieldError(field, errors[field.dataset.field])
+    for (const field of managerFields) fieldError(field, errors[field.dataset.manager])
+    const manager = managerFields.find(field => errors[field.dataset.manager])
     const first = fields.find(field => errors[field.dataset.field])
     fieldsError.hidden = !errors.fields
     fieldsError.textContent = errors.fields || ''
     const invalid = extras.find(row => row.sort.getAttribute('aria-invalid') === 'true')
-    showTab(!first && errors.fields ? document.getElementById('quick_order-tab-fields') : tabs[0])
-    notify(errors.warning || (first || errors.fields ? '' : text.errorSave), 'danger')
-    return first || (errors.fields ? invalid?.sort || fieldsError : message)
+    const target = first || (errors.fields ? invalid?.sort || fieldsError : manager)
+    const panel = target?.closest('[role="tabpanel"]')
+    showTab(panel ? document.getElementById(panel.getAttribute('aria-labelledby')) : tabs[0])
+    notify(errors.warning || (target ? '' : text.errorSave), 'danger')
+    return target || message
+  }
+
+  for (const control of [managerStatus, ...managerFields]) {
+    control.addEventListener('input', () => {
+      managerEmails.required = managerStatus.checked
+      fieldError(control === managerStatus ? managerEmails : control, '')
+      dirtyLabel.hidden = saved === snapshot()
+      message.hidden = true
+    })
   }
 
   for (const row of extras) {

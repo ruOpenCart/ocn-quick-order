@@ -1,0 +1,167 @@
+<?php
+// php tests/manager.php [path-to-upload]. No network, real OpenCart Mail wrapper.
+namespace Opencart\System\Library\Mail {
+	class Capture {
+		public static array $messages = [];
+		public static array $events = [];
+		public function __construct(private array $options) {}
+		public function send(): bool {
+			self::$events[] = 'send';
+			self::$messages[] = $this->options;
+			return match ($this->options['to']) {
+				'fail@example.test' => false,
+				'throw@example.test' => throw new \Exception('private response'),
+				'warn@example.test' => trigger_error('private warning', E_USER_WARNING),
+				default => true
+			};
+		}
+	}
+}
+
+namespace {
+	use Opencart\System\Library\Mail\Capture;
+	use Opencart\System\Engine\Registry;
+	use Opencart\System\Engine\Config;
+	use Opencart\Catalog\Model\Extension\OcnQuickOrder\Module\QuickOrder;
+	use Opencart\Admin\Controller\Extension\OcnQuickOrder\Event\Link;
+
+	const DB_DATABASE = 'test';
+	const DB_PREFIX = 'oc_';
+	$core = $argv[1] ?? dirname(__DIR__, 3) . '/upload';
+	$package = dirname(__DIR__) . '/ocn_quick_order.ocmod';
+	foreach (['engine/registry','engine/config','engine/model','engine/controller','library/mail'] as $file) require "$core/system/$file.php";
+	foreach (['system/library/fields','system/library/manager','catalog/model/module/quick_order','admin/controller/event/link'] as $file) require "$package/$file.php";
+	set_error_handler(static function ($level, $message) { throw new ErrorException($message); });
+	function verify(bool $ok, string $label): void {
+		if (!$ok) throw new RuntimeException($label);
+		echo "OK $label\n";
+	}
+
+	// Deterministic dependencies for the actual form, quote, submit and replay paths.
+	class Store {
+		public array $data = ['currency' => 'USD'];
+		public array $settings = ['module_quick_order_status'=>1, 'module_quick_order_order_status_id'=>1, 'module_quick_order_information_id'=>1];
+		public array $server = [], $get = [], $log = [], $receipt = [], $redirects = [];
+		public bool $access = true, $history = true;
+		public string $locale = 'en-gb';
+		public function model($route) { return $this; }
+		public function getSetting($group, $store) { return $this->settings; }
+		public function getExtensionByCode($type, $code) { return ['extension'=>'ocn_' . $code]; }
+		public function getExtensionsByType($type) { return [['extension'=>'opencart','code'=>'sub_total'],['extension'=>'opencart','code'=>'total']]; }
+		public function getInformation($id) { return ['title'=>'Policy','description'=>'Text']; }
+		public function getOrderStatus($id) { return true; }
+		public function getLanguage($id) { return ['code'=>$this->locale,'status'=>1]; }
+		public function getCurrencyByCode($code) { return ['currency_id'=>1,'code'=>$code,'value'=>1,'decimal_place'=>2]; }
+		public function has($key) { return true; }
+		public function isLogged() { return true; }
+		public function getId() { return 1; }
+		public function getFirstName() { return 'QA'; }
+		public function getTelephone() { return '2025550101'; }
+		public function getEmail() { return 'buyer@example.test'; }
+		public function getProduct($id) { return ['product_id'=>$id,'master_id'=>0,'name'=>'Cup','model'=>'C','quantity'=>5,'minimum'=>1,'tax_class_id'=>0,'reward'=>0]; }
+		public function getSubscriptions($id) { return []; }
+		public function getOptions($id) { return []; }
+		public function calculate($price) { return $price; }
+		public function format($price) { return '$' . $price; }
+		public function write($message) { $this->log[] = $message; }
+		public function addOrder($order) { return 42; }
+		public function addHistory($id, $status, $comment, $notify) {
+			if ($notify) throw new RuntimeException('Customer notification');
+			return $this->history;
+		}
+		public function countAffected() { return 1; }
+		public function query($sql) {
+			$row = match (true) {
+				str_contains($sql, 'GET_LOCK') => ['acquired'=>1],
+				str_contains($sql, 'SELECT order_id,phone_hash') => $this->receipt,
+				str_contains($sql, 'SELECT master_id') => ['master_id'=>0],
+				str_contains($sql, 'p.price AS base') => ['base'=>10,'type'=>null,'price'=>null],
+				default => []
+			};
+			if ($sql === 'COMMIT') {
+				Capture::$events[] = 'commit';
+				$this->receipt = ['order_id'=>42,'phone_hash'=>hash_hmac('sha256', $this->getTelephone(), 'test')];
+			}
+			if (str_contains($sql, 'RELEASE_LOCK')) Capture::$events[] = 'release';
+			return (object)['row'=>$row,'num_rows'=>count($row)];
+		}
+		public function hasPermission($type, $route) { return $route === 'sale/order' && $this->access; }
+		public function link($route, $args) { return "$route?$args"; }
+		public function redirect($url) { $this->redirects[] = $url; }
+	}
+	$r = new Registry();
+	$s = new Store();
+	foreach (['session','load','request','customer','model_setting_extension','model_setting_setting','model_catalog_information',
+		'model_localisation_order_status','model_localisation_language','model_localisation_currency','model_catalog_product',
+		'currency','db','tax','model_checkout_order','factory','log','user','response','url'] as $key) $r->set($key, $s);
+	$r->set('config', $config = new Config());
+	$r->set('language', $lang = new Config());
+	foreach (['module_quick_order_status'=>1,'total_sub_total_status'=>1,'total_total_status'=>1,'config_encryption'=>'test',
+		'config_email'=>'shop@example.test','config_name'=>'Shop','config_mail_engine'=>'Capture'] as $key=>$value) $config->set($key, $value);
+	$model = new QuickOrder($r);
+	function submitTest(): array {
+		global $model, $s, $config, $lang, $package;
+		$s->receipt = Capture::$messages = Capture::$events = $s->log = [];
+		$config->set('config_language', $s->locale);
+		require "$package/catalog/language/$s->locale/module/quick_order.php";
+		foreach ($_ as $key=>$value) $lang->set($key, $value);
+		$post = ['quick_order_token'=>$model->form(1)['token'],'name'=>'QA','telephone'=>$s->getTelephone(),'agree'=>'1','product_id'=>1,'quantity'=>2];
+		$post['signature'] = $model->process($post, false)['signature'];
+		$first = $model->process($post, true);
+		if ($first !== ['order_id'=>42] || $first !== $model->process($post, true)) throw new RuntimeException('Receipt mismatch');
+		return Capture::$messages;
+	}
+	verify(!submitTest(), 'old settings keep notifications disabled');
+	$s->settings += ['module_quick_order_manager_status'=>1, 'module_quick_order_manager_emails'=>'one@example.test, ONE@example.test',
+		'module_quick_order_manager_url'=>'https://shop.example.test/admin/index.php'];
+	$m = submitTest();
+	verify(Capture::$events === ['commit','release','send','release'], 'only after commit and unlock, never on retry');
+	verify(count($m) === 1 && $m[0]['to'] === 'one@example.test' && str_contains($m[0]['text'], 'Quick order #42'), 'one manager message, no buyer');
+	verify(str_contains($m[0]['text'], 'common/login&quick_order_id=42') && !str_contains($m[0]['text'], 'token'), 'token-free link');
+	$s->locale = 'ru-ru';
+	verify(str_contains(submitTest()[0]['text'], 'Быстрый заказ №42'), 'Russian default');
+	$s->settings['module_quick_order_manager_templates'] = ['ru-ru'=>'{store} {quantity} {product} {total} {link}'];
+	$s->settings['module_quick_order_manager_url'] .= '?user_token=invalid';
+	verify(submitTest()[0]['text'] === 'Shop 2 Cup $20', 'custom template, unsafe link omitted');
+	$s->settings['module_quick_order_manager_emails'] = 'throw@example.test,fail@example.test,warn@example.test,ok@example.test';
+	$m = submitTest();
+	verify(count($m) === 4 && $m[3]['to'] === 'ok@example.test' && count($s->log) === 3, 'exception, false and warning do not cancel order or skip next recipient');
+	verify(!preg_match('/private|@|202555/', implode('', $s->log)), 'no contacts or raw transport messages in log');
+	$s->history = false;
+	try {
+		submitTest();
+		throw new RuntimeException('Missing rollback');
+	} catch (RuntimeException $e) {
+		verify($e->getMessage() === 'Order history creation failed' && !Capture::$messages, 'no mail after rollback');
+	}
+	$link = new Link($r);
+	$route = '';
+	$args = [];
+	$s->data['user_token'] = 'session';
+	foreach ([false, true] as $s->access) {
+		$s->get = ['route'=>'common/login','quick_order_id'=>'42'];
+		$link->remember($route, $args);
+		$s->get = ['user_token'=>'session'];
+		$link->open($route, $args);
+		$link->open($route, $args);
+		verify(count($s->redirects) === (int)$s->access, $s->access ? 'one-time redirect' : 'permission check');
+	}
+	verify($s->redirects[0] === 'sale/order.info?user_token=session&order_id=42', 'fixed destination after login');
+
+	require "$package/admin/model/quick_order.php";
+	$editor = new class($r) extends \Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder {
+		public function choices(int $storeId): array { return ['order_status_id'=>[1=>'Call'],'information_id'=>[1=>'Policy'],'privacy'=>0]; }
+	};
+	$_ = [];
+	require "$package/admin/language/en-gb/module/quick_order.php";
+	foreach ($_ as $key=>$value) $lang->set($key, $value);
+	$valid = ['module_quick_order_manager_url'=>'https://example.test/desk/index.php'] + $s->settings;
+	verify(!$editor->validate($valid, 0), 'valid manager settings');
+	foreach ([
+		['emails',''], ['emails',"qa@example.test\r\nBcc: a@example.test"], ['emails',str_repeat('qa@example.test,', 10) . 'last@example.test'],
+		['url','https://example.test/admin/index.php?user_token=invalid'], ['url','https://example.test/../index.php'],
+		['url','http://example.test/admin/index.php'], ['templates',['ru-ru'=>'{unknown}']], ['templates',['en-gb'=>str_repeat('x',4001)]]
+	] as [$key,$bad]) {
+		verify((bool)$editor->validate(['module_quick_order_manager_' . $key=>$bad] + $valid, 0), "reject invalid $key");
+	}
+}

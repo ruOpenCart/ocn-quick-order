@@ -3,6 +3,7 @@ namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
 use Opencart\System\Library\Extension\OcnQuickOrder\ProductError;
 use RuntimeException;
 use Throwable;
@@ -95,7 +96,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$fields = Fields::read($settings);
 		if ($fields === null) throw new DomainException('checkout');
 		$fields = array_filter($fields, static fn($field) => $field['enabled']);
-		return compact('store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups', 'fields');
+		return compact('store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups', 'fields', 'settings');
 	}
 
 	private function sign(array $fields): string {
@@ -397,9 +398,6 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$this->db->query("UPDATE $table SET order_id=$orderId WHERE request_key='$key' AND store_id=$store");
 				if ($this->db->countAffected() !== 1) throw new RuntimeException('Quick order receipt unavailable');
 				$this->db->query('COMMIT');
-				$this->logConsent($context, $name, $telephone, htmlspecialchars_decode($values['email'], ENT_COMPAT));
-
-				return ['order_id' => $orderId];
 			} catch (Throwable $error) {
 				$this->db->query('ROLLBACK');
 				throw $error;
@@ -407,15 +405,24 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		} finally {
 			$this->db->query("SELECT RELEASE_LOCK('$lock')");
 		}
+
+		// Only the creator reaches this point. Retries return the saved receipt
+		// above, even while a slow mail server is still handling the first request.
+		$this->logConsent($context, $name, $telephone, htmlspecialchars_decode($values['email'], ENT_COMPAT));
+		if (!empty($context['settings']['module_quick_order_manager_status'])) {
+			try {
+				(new Manager($this->registry))->notify($orderId, $context['settings'], $context['code'], $quote['preview'], $name, $telephone, $values);
+			} catch (Throwable $error) {
+				Manager::failure($this->log, $orderId, 0);
+			}
+		}
+		return ['order_id' => $orderId];
 	}
 
 	/** With OCN Privacy installed the consent joins its log with the text that was agreed to. A failure never undoes the order. */
 	private function logConsent(array $context, string $name, string $telephone, string $email): void {
-		if (!$this->privacy()) {
-			return;
-		}
-
 		try {
+			if (!$this->privacy()) return;
 			$this->load->model('extension/ocn_privacy/other/consent');
 			$policy = $context['policy'];
 			$consent = $this->model_extension_ocn_privacy_other_consent;

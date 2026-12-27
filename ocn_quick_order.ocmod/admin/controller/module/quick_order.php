@@ -16,11 +16,13 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	private const HISTORY_KIND = 'quick_order';
 	private const HISTORY_SOURCE = ['type' => 'setting', 'group' => 'module_quick_order', 'stores' => true];
 	private const SETUP = ['legacy_kinds' => [self::HISTORY_KIND]];
-	// Puts the button and the dialog on the product page of any theme: the style and the script before the page is built
-	// (the header does not wait for the template), the markup after the template.
+	// Install and editor setup share this list so existing stores acquire new events after a file update.
 	private const EVENTS = [
 		'ocn_quick_order_assets' => ['catalog/controller/product/product/before', 'extension/ocn_quick_order/event/button.assets'],
-		'ocn_quick_order_product' => ['catalog/view/product/product/after', 'extension/ocn_quick_order/event/button.inject']
+		'ocn_quick_order_product' => ['catalog/view/product/product/after', 'extension/ocn_quick_order/event/button.inject'],
+		'ocn_quick_order_badge' => ['admin/view/sale/order_list/before', 'extension/ocn_quick_order/event/order.badge'],
+		'ocn_quick_order_login' => ['admin/view/common/login/before', 'extension/ocn_quick_order/event/link.remember'],
+		'ocn_quick_order_dashboard' => ['admin/controller/common/dashboard/before', 'extension/ocn_quick_order/event/link.open']
 	];
 
 	private function storeId(): int {
@@ -139,6 +141,11 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['choices'] = $this->model_extension_ocn_quick_order_quick_order->choices($id);
 		$data['status'] = !empty($settings['module_quick_order_status']);
 		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
+		$data['manager_status'] = !empty($settings['module_quick_order_manager_status']);
+		$data['manager_emails'] = $settings['module_quick_order_manager_emails'] ?? '';
+		$data['manager_url'] = $settings['module_quick_order_manager_url'] ?? '';
+		$data['manager_templates'] = $settings['module_quick_order_manager_templates'] ?? [];
+		$data['manager_tags'] = \Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder::MANAGER_TAGS;
 		$data['order_status_id'] = (int)($settings['module_quick_order_order_status_id'] ?? $data['choices']['default_status']);
 		$data['information_id'] = (int)($settings['module_quick_order_information_id'] ?? 0);
 		$data['privacy'] = $data['choices']['privacy'];
@@ -213,7 +220,23 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			return;
 		}
 
+		// OpenCart escapes request values. Keep plain text for the mailer and escape on display.
+		$templates = $post['module_quick_order_manager_templates'] ?? [];
+		if (is_array($templates)) {
+			foreach ($templates as $code => $body) {
+				if (is_string($body)) {
+					$text = html_entity_decode($body, ENT_QUOTES, 'UTF-8');
+					$templates[$code] = trim(str_replace(["\r\n", "\r"], "\n", $text));
+				}
+			}
+		}
+		$emails = $post['module_quick_order_manager_emails'] ?? '';
+		$url = $post['module_quick_order_manager_url'] ?? '';
 		$settings = [
+			'module_quick_order_manager_status' => $post['module_quick_order_manager_status'] ?? '0',
+			'module_quick_order_manager_emails' => is_string($emails) ? trim(html_entity_decode($emails, ENT_QUOTES, 'UTF-8')) : $emails,
+			'module_quick_order_manager_url' => is_string($url) ? trim($url) : $url,
+			'module_quick_order_manager_templates' => $templates,
 			'module_quick_order_fields' => $post['module_quick_order_fields'] ?? null,
 			'module_quick_order_status' => $post['module_quick_order_status'] ?? null,
 			'module_quick_order_order_status_id' => $post['module_quick_order_order_status_id'] ?? 0,
@@ -234,6 +257,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		}
 
 		$settings['module_quick_order_fields'] = Fields::read($settings);
+		$addresses = array_map('trim', explode(',', $settings['module_quick_order_manager_emails']));
+		$settings['module_quick_order_manager_emails'] = implode(', ', array_unique($addresses));
 		$model->ensureTable();
 		$this->load->model('extension/ocn_quick_order/kit/settings_history');
 		$history = $this->model_extension_ocn_quick_order_kit_settings_history;
@@ -268,7 +293,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			if (!$this->model_setting_event->getEventByCode($code)) {
 				$this->model_setting_event->addEvent([
 					'code'        => $code,
-					'description' => 'OCN Quick Order: button and dialog on the product page',
+					'description' => 'OCN Quick Order: ' . $trigger,
 					'trigger'     => $trigger,
 					'action'      => $action,
 					'status'      => 1,
