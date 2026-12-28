@@ -109,6 +109,31 @@
   .quick_order-controls .form-check-input { margin-block-start: .2em; }
 }
 
+.quick_order-stats {
+  padding: 1rem;
+  border: 1px solid var(--quick_order-border);
+  border-radius: .625rem;
+}
+.quick_order-stats dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: .75rem;
+  margin: 1rem 0;
+}
+.quick_order-stats dl > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: .75rem;
+  background: var(--bs-tertiary-bg, rgba(128, 128, 128, .08));
+  border-radius: .5rem;
+}
+.quick_order-stats dl > div:first-child { background: var(--bs-primary, #13699a); color: white; }
+.quick_order-stats dt { font-weight: 500; }
+.quick_order-stats dd { font-size: 1.5rem; font-weight: 650; font-variant-numeric: tabular-nums; margin: .25rem 0 0; }
+.quick_order-stats summary { cursor: pointer; padding-top: .75rem; font-weight: 600; }
+.quick_order-stats [data-reason-list] { display: flex; flex-wrap: wrap; gap: .5rem; }
+.quick_order-stats [aria-pressed="true"] { background: var(--bs-primary, #13699a); color: white; }
 .quick_order-journal-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));

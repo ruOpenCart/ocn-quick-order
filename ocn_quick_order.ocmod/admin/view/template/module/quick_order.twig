@@ -303,6 +303,23 @@
             <button type="submit" form="form-quick_order-journal" class="btn btn-primary">{{ button_journal_apply }}</button>
             <button type="button" class="btn btn-light" data-journal-reset>{{ button_journal_reset }}</button>
           </div>
+          <section class="quick_order-stats" data-stats hidden aria-labelledby="quick-order-stat-title">
+            <h2 id="quick-order-stat-title">{{ text_stats_title }}</h2>
+            <dl>
+              {% for metric in ['conversion', 'attempts', 'created', 'rejected', 'replay', 'resends'] %}
+                <div>
+                  <dt>{{ _context['text_stats_' ~ metric] }}</dt>
+                  <dd data-stat="{{ metric }}"></dd>
+                </div>
+              {% endfor %}
+            </dl>
+            <p class="form-text mb-0">{{ help_stats }}</p>
+            <details data-reasons hidden>
+              <summary>{{ text_stats_reasons }}</summary>
+              <p class="form-text">{{ help_stats_reasons }}</p>
+              <div data-reason-list></div>
+            </details>
+          </section>
           <div role="status" tabindex="-1" data-journal-status></div>
           <div class="table-responsive" role="region" aria-label="{{ tab_journal|e }}" tabindex="0" hidden>
             <table class="table table-hover align-middle mb-0">

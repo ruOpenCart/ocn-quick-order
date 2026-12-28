@@ -51,6 +51,7 @@ foreach ($codes as $code) {
             'schedule_steps' => Opencart\System\Library\Extension\OcnQuickOrder\Schedule::STEPS,
             'fields' => Opencart\System\Library\Extension\OcnQuickOrder\Fields::defaults(),
             'protection' => Opencart\System\Library\Extension\OcnQuickOrder\Protection::DEFAULTS,
+            'journal_url' => '/journal', 'journal_results' => ['stock'=>$_['text_attempt_stock']],
             'save' => '/save', 'store_id' => 0, 'log_total' => 0
         ] + $_);
     }
@@ -136,6 +137,16 @@ async function run() {
       const url = new URL(request.url())
       if (url.origin !== 'https://quick-order.invalid') return route.abort()
       if (request.method() === 'POST') {
+        if (url.pathname === '/journal') {
+          const data = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData()
+          const selected = data.get('result') === 'stock'
+          const rows = [{ id: 1, result: 'Stock', mail: '—' }]
+          if (!selected) rows.push({ id: 2, result: 'Created', mail: '—' })
+          return route.fulfill({ json: {
+            rows, page: 1, pages: 1, through: 2, days: 30, total: rows.length,
+            statistics: { attempts: 2, created: 1, rejected: 1, conversion: 50, replay: 0, resends: 0, reasons: { stock: 1 } }
+          } })
+        }
         requests.push(url.pathname)
         if (url.pathname !== '/preview') return route.abort()
         const data = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData()
@@ -159,6 +170,17 @@ async function run() {
         } else {
           for (const code of Object.keys(defaults)) await check(page, code)
         }
+        await page.click('#quick_order-tab-journal')
+        const rate = page.locator('[data-stat="conversion"]')
+        await rate.waitFor()
+        assert.equal((await rate.textContent()).replace(/\s/g, ''), '50%')
+        await page.click('[data-reasons] summary')
+        const reason = page.locator('[data-reason-list] button')
+        await reason.press('Enter')
+        await page.locator('[data-reason-list] [aria-pressed="true"]').waitFor()
+        assert.equal(await page.inputValue('#journal-result'), 'stock')
+        assert.equal(await page.locator('[data-journal-rows] tr').count(), 1)
+        assert.equal(await page.locator('[data-stat="attempts"]').textContent(), '2')
         // Journal input bubbles through the panel containing the manager resend prompt.
         await page.locator('#journal-product_id').dispatchEvent('input')
         if (mode === 'edit') {
@@ -192,7 +214,7 @@ async function run() {
         console.log('OK', lang, mode, '320px')
       }
     }
-    assert.deepEqual(requests, Array(8).fill('/preview'), 'Only email preview POSTs are expected')
+    assert.deepEqual(requests, Array(8).fill('/preview'), 'Only email previews are expected outside the journal')
     await page.close()
   } finally {
     await browser.close()

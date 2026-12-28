@@ -8,6 +8,23 @@ final class Journal {
 		'captcha', 'trap', 'fields', 'stock', 'minimum', 'quantity', 'option', 'quote', 'form', 'busy', 'checkout', 'error'];
 	public const MAIL = ['none', 'disabled', 'sent', 'partial', 'failed', 'missing', 'pending'];
 
+	/** Count outcomes of submitted forms, independently of notification and replay events. */
+	public static function statistics(array $counts): array {
+		$created = $counts['created'] ?? 0;
+		$replay = $counts['replay'] ?? 0;
+		$resends = ($counts['resend_customer'] ?? 0) + ($counts['resend_manager'] ?? 0);
+		$reasons = [];
+		foreach (self::RESULTS as $code) {
+			if (in_array($code, ['created', 'replay', 'customer', 'resend_customer', 'resend_manager'], true)) continue;
+			if (!empty($counts[$code])) $reasons[$code] = $counts[$code];
+		}
+		arsort($reasons, SORT_NUMERIC);
+		$rejected = array_sum($reasons);
+		$attempts = $created + $rejected;
+		$conversion = $attempts ? round(100 * $created / $attempts, 2) : null;
+		return compact('attempts', 'created', 'rejected', 'conversion', 'replay', 'resends', 'reasons');
+	}
+
 	public static function days(array $settings): ?int {
 		$value = $settings['module_quick_order_journal_days'] ?? self::DAYS;
 		if ((!is_string($value) && !is_int($value)) || !preg_match('/^[1-9][0-9]{0,3}$/D', (string)$value)) return null;

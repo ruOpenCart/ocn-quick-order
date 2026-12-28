@@ -177,6 +177,13 @@
   const rows = journal.querySelector('[data-journal-rows]')
   const table = rows.closest('[role="region"]')
   const summary = journal.querySelector('[data-journal-status]')
+  const stats = journal.querySelector('[data-stats]')
+  const reasons = stats.querySelector('[data-reasons]')
+  const reasonList = stats.querySelector('[data-reason-list]')
+  const resultFilter = filters.elements.result
+  const locale = document.documentElement.lang || 'en'
+  const countFormat = new Intl.NumberFormat(locale)
+  const rateFormat = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 })
   const pages = journal.querySelector('[data-journal-pages]')
   const prev = pages.querySelector('[data-journal-prev]')
   const next = pages.querySelector('[data-journal-next]')
@@ -193,10 +200,42 @@
     pending = null
     through = 0
     if (clear) clear.disabled = true
-    pages.hidden = table.hidden = true
+    stats.hidden = pages.hidden = table.hidden = true
     rows.replaceChildren()
     summary.className = summary.textContent = ''
     to.setCustomValidity('')
+  }
+
+  function renderStatistics(data) {
+    if (!data) return
+    for (const field of stats.querySelectorAll('[data-stat]')) {
+      const key = field.dataset.stat
+      const value = data[key]
+      if (key === 'conversion') {
+        field.textContent = value === null ? '—' : rateFormat.format(value / 100)
+      } else {
+        field.textContent = countFormat.format(value)
+      }
+    }
+    reasonList.replaceChildren()
+    for (const [code, count] of Object.entries(data.reasons)) {
+      const option = [...resultFilter.options].find(item => item.value === code)
+      if (!option) continue
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'btn btn-outline-primary'
+      button.setAttribute('aria-pressed', String(resultFilter.value === code))
+      button.textContent = option.textContent + ' · ' + countFormat.format(count)
+      button.addEventListener('click', async () => {
+        if (saving || clearing) return
+        resultFilter.value = resultFilter.value === code ? '' : code
+        await loadJournal()
+        if (!journal.hidden) summary.focus()
+      })
+      reasonList.append(button)
+    }
+    reasons.hidden = !reasonList.childElementCount
+    stats.hidden = false
   }
 
   function appendJournalRow(row) {
@@ -298,6 +337,7 @@
         return
       }
       if (!Array.isArray(result?.rows)) throw new Error()
+      renderStatistics(result.statistics)
       for (const row of result.rows) appendJournalRow(row)
       page = Number(result.page)
       through = Number(result.through)

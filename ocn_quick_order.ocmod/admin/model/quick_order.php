@@ -69,16 +69,21 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$where[] = "j.product_id=" . (int)$product;
 		}
 		$result = $filters['result'] ?? '';
-		if ($result !== '') {
-			if (!in_array($result, Journal::RESULTS, true)) throw new \InvalidArgumentException();
-			$where[] = "j.result='$result'";
-		}
+		if ($result !== '' && !in_array($result, Journal::RESULTS, true)) throw new \InvalidArgumentException();
 		$page = $filters['page'] ?? '1';
 		if (!preg_match('/^[1-9]\d{0,8}$/D', $page)) throw new \InvalidArgumentException();
 		$through = (int)$this->db->query("SELECT MAX(id) AS last_id FROM $table WHERE store_id=$store")->row['last_id'];
 		$where[] = "j.id <= $through";
 		$sql = implode(' AND ', $where);
-		$total = (int)$this->db->query("SELECT COUNT(*) AS total FROM $table j WHERE $sql")->row['total'];
+		// Keep the same store, dates, product and upper id on every page. Filtering the
+		// event list by a single outcome must not change the conversion denominator.
+		$counts = [];
+		foreach ($this->db->query("SELECT j.result, COUNT(*) AS total FROM $table j WHERE $sql GROUP BY j.result")->rows as $group) {
+			$counts[$group['result']] = (int)$group['total'];
+		}
+		$statistics = Journal::statistics($counts);
+		$total = $result === '' ? array_sum($counts) : ($counts[$result] ?? 0);
+		if ($result !== '') $sql .= " AND j.result='$result'";
 		$pages = max(1, (int)ceil($total / 20));
 		$page = min($pages, (int)$page);
 		$offset = 20 * ($page - 1);
@@ -86,7 +91,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$order = $orders ? 'COALESCE(o.order_id,0)' : '0';
 		$rows = $this->db->query("SELECT j.id,j.date_added,j.product_id,$order AS order_id,j.result,j.mail
 			FROM $table j$join WHERE $sql ORDER BY j.id DESC LIMIT $offset,20")->rows;
-		return compact('rows', 'page', 'pages', 'total', 'through');
+		return compact('rows', 'page', 'pages', 'total', 'through', 'statistics');
 	}
 
 	/** Resolve recipients and order data server-side. The caller supplies only the original event. */
