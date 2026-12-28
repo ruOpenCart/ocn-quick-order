@@ -15,6 +15,8 @@ require $argv[1] . '/system/storage/vendor/autoload.php';
 require $argv[1] . '/system/engine/model.php';
 $root = $argv[2];
 require "$root/admin/model/quick_order.php";
+require "$root/system/library/appearance.php";
+use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 require "$root/system/library/fields.php";
 require "$root/system/library/protection.php";
 $views = "$root/admin/view/template";
@@ -28,6 +30,7 @@ foreach ($codes as $code) {
     $_ = [];
     require "$root/catalog/language/$code/module/quick_order.php";
     $defaults[$code] = $_['text_manager_body'];
+    $designDefaults[$code] = ['button' => $_['button_quick_order'], 'title' => $_['heading_title']];
 }
 $tags = Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder::MANAGER_TAGS;
 $pages = [];
@@ -38,6 +41,8 @@ foreach ($codes as $code) {
     }
     foreach (['edit', 'read'] as $mode) {
         $pages[$code][$mode] = $twig->render('editor', [
+            'appearance_options' => Appearance::OPTIONS, 'appearance' => Appearance::read([]),
+            'appearance_defaults' => $designDefaults, 'appearance_language' => $code, 'can_edit_appearance' => $mode === 'edit',
             'manager_tags' => $tags, 'manager_defaults' => $defaults,
             'manager_preview_url' => $mode === 'edit' ? '/preview' : '',
             'quick_order_history_labels' => $_['history_labels'],
@@ -150,6 +155,20 @@ async function run() {
           assert.equal(await page.locator('[data-use-default], [data-insert-tag], [data-manager-preview]').count(), 0)
         } else {
           for (const code of Object.keys(defaults)) await check(page, code)
+        }
+        await page.click('#quick_order-tab-appearance')
+        const button = page.locator('#design-button-' + lang)
+        assert.equal(await button.isEnabled(), mode === 'edit')
+        if (mode === 'edit') {
+          await button.fill('Example & sample')
+          await page.selectOption('#design-style', 'teal')
+          await page.selectOption('#design-icon', 'none')
+          assert.equal(await page.locator('.quick_order-example span').textContent(), 'Example & sample')
+          assert.equal(await page.locator('[data-preview-screen]').getAttribute('data-style'), 'teal')
+          assert.equal(await page.locator('.quick_order-example i').getAttribute('hidden'), '')
+          await page.locator('[data-design-reset]').press('Enter')
+          assert.equal(await button.inputValue(), '')
+          assert.equal(await page.locator('#design-style').inputValue(), 'outline')
         }
         assert.equal(await page.evaluate(() => window.submitCount), 0)
         assert.deepEqual(errors, [])

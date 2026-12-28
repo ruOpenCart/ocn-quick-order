@@ -1,6 +1,6 @@
-<dialog id="ocn-quick-order-dialog" class="ocn-quick-order-dialog" aria-labelledby="qo-title">
+<dialog id="ocn-quick-order-dialog" class="ocn-quick-order-dialog" data-qo-style="{{ appearance.style|e }}" data-qo-corners="{{ appearance.corners|e }}" data-qo-width="{{ appearance.width|e }}" aria-labelledby="qo-title">
   <div class="ocn-quick-order-head">
-    <h2 id="qo-title" tabindex="-1" autofocus>{{ heading_title }}</h2>
+    <h2 id="qo-title" tabindex="-1" autofocus>{{ appearance.title[appearance_locale]|default(heading_title)|e }}</h2>
     <button type="button" class="btn btn-light ocn-quick-order-close" data-qo-close aria-label="{{ button_close }}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
   </div>
   <form id="ocn-quick-order-form" class="ocn-quick-order-form" novalidate method="post" action="{{ submit }}"

@@ -1,6 +1,7 @@
 <?php
 namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
 use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
@@ -147,6 +148,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'maximum' => $maximum,
 			'information_id' => $context['info'],
 			'policy_title' => html_entity_decode($context['policy']['title'], ENT_QUOTES, 'UTF-8'),
+			'appearance' => Appearance::read($context['settings']) ?? Appearance::read([]),
+			'appearance_locale' => $context['code'],
 			'fields' => $fields
 		];
 	}

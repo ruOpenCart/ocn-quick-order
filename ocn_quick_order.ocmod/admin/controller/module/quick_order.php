@@ -1,6 +1,7 @@
 <?php
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
 use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
 use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
@@ -145,6 +146,14 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->load->model('extension/ocn_quick_order/quick_order');
 		$data['choices'] = $this->model_extension_ocn_quick_order_quick_order->choices($id);
 		$data['status'] = !empty($settings['module_quick_order_status']);
+		$data['appearance'] = Appearance::read($settings) ?? Appearance::read([]);
+		$data['can_edit_appearance'] = $this->user->hasPermission('modify', self::ROUTE);
+		$data['appearance_language'] = $this->config->get('config_language_admin');
+		$data['appearance_options'] = Appearance::OPTIONS;
+		foreach (Appearance::LOCALES as $locale) {
+			$catalog = $this->catalogLanguage($locale);
+			foreach (Appearance::COPY as $field => $key) $data['appearance_defaults'][$locale][$field] = $catalog[$key];
+		}
 		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
 		$data['protection'] = Protection::read($settings) ?? Protection::DEFAULTS;
 		// The Kit requires explicit risk acknowledgement on both restore paths.
@@ -164,7 +173,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['manager_templates'] = $settings['module_quick_order_manager_templates'] ?? [];
 		if ($data['manager_preview_url']) {
 			foreach (['ru-ru', 'en-gb'] as $code) {
-				$data['manager_defaults'][$code] = $this->mailLanguage($code)['text_manager_body'];
+				$data['manager_defaults'][$code] = $this->catalogLanguage($code)['text_manager_body'];
 			}
 		}
 		$data['manager_tags'] = \Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder::MANAGER_TAGS;
@@ -284,7 +293,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
-	private function mailLanguage(string $code): array {
+	private function catalogLanguage(string $code): array {
 		// Only the two allowed language files of this package. Never load a customer or a real order.
 		$_ = [];
 		require dirname(__DIR__, 3) . '/catalog/language/' . $code . '/module/quick_order.php';
@@ -292,7 +301,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	}
 
 	private function sampleMail(string $code, array $settings): array {
-		$_ = $this->mailLanguage($code);
+		$_ = $this->catalogLanguage($code);
 		$ru = $code === 'ru-ru';
 		$preview = [
 			'name' => $ru ? 'Футболка' : 'T-shirt', 'quantity' => 2, 'total' => $ru ? '2 400 ₽' : '$30.00',
@@ -368,6 +377,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 
 		$this->load->model('setting/setting');
 		$current = $this->model_setting_setting->getSetting('module_quick_order', $id);
+		$appearance = 'module_quick_order_appearance';
+		$settings[$appearance] = array_key_exists($appearance, $post) ? Appearance::read($post, true) : Appearance::read($current);
 		$settings['module_quick_order_journal_days'] = $post['module_quick_order_journal_days']
 			?? $current['module_quick_order_journal_days'] ?? Journal::DAYS;
 		foreach (Protection::DEFAULTS as $key => $default) {

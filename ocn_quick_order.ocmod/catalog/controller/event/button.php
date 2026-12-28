@@ -76,6 +76,8 @@ class Button extends \Opencart\System\Engine\Controller {
 		$form['submit'] = $this->url->link(self::ROUTE . '.submit', $params);
 		$form['policy'] = $this->url->link('information/information', $params + ['information_id' => $form['information_id']]);
 
+		$text['appearance'] = $form['appearance'];
+		$text['appearance_locale'] = $form['appearance_locale'];
 		$block = $this->load->view(self::ROUTE . '_button', $text) . $this->load->view(self::ROUTE, $form + $text);
 		$end = $match[0][1] + strlen($match[0][0]);
 		$output = substr($output, 0, $end) . $block . substr($output, $end);

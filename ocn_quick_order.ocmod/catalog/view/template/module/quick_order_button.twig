@@ -1,3 +1,4 @@
-<button type="button" id="ocn-quick-order-open" class="btn btn-outline-primary btn-lg ocn-quick-order-open" aria-haspopup="dialog" aria-controls="ocn-quick-order-dialog" disabled>
-  <i class="fa-solid fa-bolt" aria-hidden="true"></i> {{ button_quick_order }}
+<button type="button" id="ocn-quick-order-open" class="btn {{ appearance.style == 'outline' ? 'btn-outline-primary' : 'btn-primary' }} btn-lg ocn-quick-order-open" data-qo-style="{{ appearance.style|e }}" data-qo-corners="{{ appearance.corners|e }}" aria-haspopup="dialog" aria-controls="ocn-quick-order-dialog" disabled>
+  {% if appearance.icon != 'none' %}<i class="fa-solid fa-{{ appearance.icon|e }}" aria-hidden="true"></i>{% endif %}
+  <span>{{ appearance.button[appearance_locale]|default(button_quick_order)|e }}</span>
 </button>

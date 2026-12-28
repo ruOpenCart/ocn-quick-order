@@ -304,18 +304,59 @@
   next.addEventListener('click', () => loadJournal(page + 1))
   clear?.addEventListener('click', () => loadJournal(1, true))
 
+  const design = [...form.querySelectorAll('[data-design]')]
+  const designError = form.querySelector('#error-appearance')
+  const sample = preview.querySelector('[data-preview-screen]')
+  const language = preview.querySelector('#design-language')
+  function renderDesign() {
+    for (const field of design) {
+      if (!field.dataset.locale) sample.dataset[field.dataset.design] = field.value
+    }
+    const icon = sample.querySelector('.quick_order-example i')
+    icon.hidden = sample.dataset.icon === 'none'
+    icon.className = icon.hidden ? '' : 'fa-solid fa-' + sample.dataset.icon
+    for (const [key, selector] of [['title', '[data-design-title]'], ['button', '.quick_order-example span']]) {
+      const input = form.querySelector('#design-' + key + '-' + language.value)
+      const target = sample.querySelector(selector)
+      target.lang = language.value
+      target.textContent = input.value.trim() || input.placeholder
+    }
+  }
+  function designChanged() {
+    designError.hidden = true
+    dirtyLabel.hidden = saved === snapshot()
+    message.hidden = true
+    renderDesign()
+  }
+  language.addEventListener('change', renderDesign)
+  for (const field of design) {
+    field.addEventListener('input', () => {
+      if (field.dataset.locale) language.value = field.dataset.locale
+      field.removeAttribute('aria-invalid')
+      designChanged()
+    })
+  }
+  form.querySelector('[data-design-reset]')?.addEventListener('click', () => {
+    for (const field of design) {
+      field.value = field.options ? field.options[0].value : ''
+      field.removeAttribute('aria-invalid')
+    }
+    designChanged()
+  })
+
   const protectionFields = [...form.querySelectorAll('[data-protection]:enabled')]
   const captcha = form.querySelector('#input-captcha')
   const retention = form.querySelector('#input-retention_days')
   let savedDays = Number(retention?.defaultValue || 0)
   const journalDays = form.querySelector('#input-journal_days')
   let savedJournalDays = journalDays.valueAsNumber
-  const snapshot = () => JSON.stringify([status.checked, purge.checked, ...fields.map(field => field.value),
+  const snapshot = () => JSON.stringify([status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
     ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
     managerStatus.checked, ...managerFields.map(field => field.value),
     ...protectionFields.map(field => field === captcha ? field.checked : field.value)])
 
   function render() {
+    renderDesign()
     if (captcha) preview.querySelector('[data-preview-captcha]').hidden = !captcha.checked
     managerEmails.required = managerStatus.checked
     for (const field of fields) field.required = status.checked && !('optional' in field.dataset)
@@ -348,7 +389,10 @@
     fieldsError.hidden = !errors.fields
     fieldsError.textContent = errors.fields || ''
     const invalid = extras.find(row => row.sort.getAttribute('aria-invalid') === 'true')
-    const target = first || (errors.fields ? invalid?.sort || fieldsError : manager || protection)
+    designError.textContent = errors.appearance || ''
+    designError.hidden = !errors.appearance
+    const badDesign = design.find(field => field.getAttribute('aria-invalid') === 'true')
+    const target = first || (errors.fields ? invalid?.sort || fieldsError : manager || (errors.appearance ? badDesign || designError : protection))
     const panel = target?.closest('[role="tabpanel"]')
     showTab(panel ? document.getElementById(panel.getAttribute('aria-labelledby')) : tabs[0])
     notify(errors.warning || (target ? '' : text.errorSave), 'danger')
@@ -391,6 +435,12 @@
     event.preventDefault()
     if (saving || clearing) return
     const errors = {}
+    for (const field of design) {
+      if (field.dataset.locale && (/[<>\p{Cc}\u2028\u2029]/u.test(field.value) || [...field.value].length > 60)) {
+        field.setAttribute('aria-invalid', 'true')
+        errors.appearance = designError.dataset.error
+      }
+    }
     for (const { sort } of extras) {
       const invalid = !sort.validity.valid || !/^\d{1,3}$/.test(sort.value)
       sort.classList.toggle('is-invalid', invalid)

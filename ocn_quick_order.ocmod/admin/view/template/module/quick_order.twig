@@ -36,7 +36,7 @@
       <form id="form-quick_order" class="card" action="{{ save }}" method="post" novalidate
             data-text-discard="{{ text_discard|e }}" data-error-save="{{ error_save|e }}" data-saving="{{ text_saving|e }}">
         <div class="quick_order-tabs ocn-tabs" role="tablist" aria-label="{{ text_edit }}">
-          {% for id, caption in {general: tab_general, fields: tab_fields, manager: tab_manager, protection: tab_protection, journal: tab_journal, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
+          {% for id, caption in {general: tab_general, fields: tab_fields, manager: tab_manager, appearance: tab_appearance, protection: tab_protection, journal: tab_journal, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
             <button type="button" id="quick_order-tab-{{ id }}" role="tab" aria-controls="quick_order-{{ id }}" aria-selected="{{ loop.first ? 'true' : 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ caption }}</button>
           {% endfor %}
         </div>
@@ -171,6 +171,38 @@
             </div>
           {% endfor %}
         </section>
+        <section role="tabpanel" id="quick_order-appearance" aria-labelledby="quick_order-tab-appearance" hidden>
+          <p class="mb-0">{{ help_appearance }}</p>
+          <fieldset class="quick_order-design" {% if not can_edit_appearance %}disabled{% endif %}>
+            <legend>{{ text_appearance_controls }}</legend>
+            {% for field, choices in appearance_options %}
+              <div>
+                <label for="design-{{ field }}" class="form-label">{{ _context['entry_design_' ~ field] }}</label>
+                <select class="form-select" name="module_quick_order_appearance[{{ field }}]" id="design-{{ field }}" data-design="{{ field }}">
+                  {% for choice in choices %}
+                    <option value="{{ choice }}"{% if choice == appearance[field] %} selected{% endif %}>{{ _context['text_design_' ~ choice] }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endfor %}
+          </fieldset>
+          <p class="form-text m-0" id="help-design-copy">{{ help_design_copy }}</p>
+          {% for code, caption in {'ru-ru': text_design_ru, 'en-gb': text_design_en} %}
+            <fieldset class="quick_order-design" {% if not can_edit_appearance %}disabled{% endif %}>
+              <legend>{{ caption }}</legend>
+              {% for field in ['button', 'title'] %}
+                <div>
+                  <label class="form-label" for="design-{{ field }}-{{ code }}">{{ _context['entry_design_' ~ field] }}</label>
+                  <input class="form-control" type="text" maxlength="60" id="design-{{ field }}-{{ code }}" lang="{{ code }}"
+                    name="module_quick_order_appearance[{{ field }}][{{ code }}]" data-design="{{ field }}" data-locale="{{ code }}"
+                    value="{{ appearance[field][code]|e }}" placeholder="{{ appearance_defaults[code][field]|e }}" aria-describedby="help-design-copy error-appearance"/>
+                </div>
+              {% endfor %}
+            </fieldset>
+          {% endfor %}
+          <div class="alert alert-danger mb-0" role="alert" id="error-appearance" data-error="{{ error_appearance|e }}" tabindex="-1" hidden></div>
+          {% if can_edit_appearance %}<div><button type="button" class="btn btn-outline-secondary" data-design-reset>{{ button_design_reset }}</button></div>{% endif %}
+        </section>
         <section role="tabpanel" id="quick_order-protection" aria-labelledby="quick_order-tab-protection" hidden>
           <p class="mb-0">{{ help_protection }}</p>
           {% for scope in ['ip', 'phone', 'product'] %}
@@ -269,8 +301,14 @@
         {% include 'extension/ocn_quick_order/admin/view/template/kit/preview_panel.twig' with {preview_title: text_preview} %}
         <div class="ocn-preview-body">
           <div class="quick_order-sample" data-preview-screen>
+            <label class="form-label" for="design-language">{{ entry_design_language }}</label>
+            <select id="design-language" class="form-select mb-3">
+              <option value="ru-ru">{{ text_design_ru }}</option>
+              <option value="en-gb"{% if appearance_language == 'en-gb' %} selected{% endif %}>{{ text_design_en }}</option>
+            </select>
+            <div class="quick_order-example"><i aria-hidden="true"></i><span></span></div>
             <div class="quick_order-dialog">
-              <strong>{{ text_preview_title }}</strong>
+              <strong data-design-title>{{ text_preview_title }}</strong>
               <div>
                 <b>{{ text_preview_product }}</b>
                 <div class="quick_order-line">

@@ -97,3 +97,31 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
   .ocn-quick-order-product { padding: .625rem; }
   .ocn-quick-order-totals { margin-top: .375rem; }
 }
+
+/* Only package controls use the optional presets. Keep native theme focus styles. */
+.ocn-quick-order-open span, .ocn-quick-order-dialog #qo-title { min-width: 0; overflow-wrap: anywhere; }
+.ocn-quick-order-dialog[data-qo-width="wide"] { width: min(39rem, 100% - 1.25rem); }
+:is(.ocn-quick-order-open, .ocn-quick-order-dialog)[data-qo-corners="small"] { --qo-radius: .5rem; }
+:is(.ocn-quick-order-open, .ocn-quick-order-dialog)[data-qo-corners="square"] { --qo-radius: 0px; }
+:is(.ocn-quick-order-open, .ocn-quick-order-dialog):is([data-qo-corners="small"], [data-qo-corners="square"]),
+.ocn-quick-order-dialog:is([data-qo-corners="small"], [data-qo-corners="square"]) :is(#button-qo-submit, .ocn-quick-order-product) {
+  border-radius: var(--qo-radius);
+}
+/* AI Simple styles the original outline inside #container. Override only explicit fills. */
+#ocn-quick-order-open[data-qo-style="solid"] {
+  --qo-fill: var(--ocn-blue, var(--bs-primary, #0d6efd));
+  --qo-hover: var(--ocn-accent-hover, var(--bs-btn-hover-bg, #0b5ed7));
+  --qo-on-fill: var(--ocn-on-accent, var(--bs-btn-color, #fff));
+}
+:is(.ocn-quick-order-open, .ocn-quick-order-dialog)[data-qo-style="teal"] { --qo-fill: #06685e; --qo-hover: #034d45; }
+:is(.ocn-quick-order-open, .ocn-quick-order-dialog)[data-qo-style="navy"] { --qo-fill: #244578; --qo-hover: #172f55; }
+:is(#container, body) #ocn-quick-order-open:is([data-qo-style="solid"], [data-qo-style="teal"], [data-qo-style="navy"]),
+#ocn-quick-order-dialog:is([data-qo-style="teal"], [data-qo-style="navy"]) #button-qo-submit {
+  background: var(--qo-fill);
+  border-color: var(--qo-fill);
+  color: var(--qo-on-fill, #fff);
+}
+:is(#container, body) #ocn-quick-order-open:is([data-qo-style="solid"], [data-qo-style="teal"], [data-qo-style="navy"]):hover,
+#ocn-quick-order-dialog:is([data-qo-style="teal"], [data-qo-style="navy"]) #button-qo-submit:hover {
+  background: var(--qo-hover);
+}

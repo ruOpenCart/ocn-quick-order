@@ -1,6 +1,7 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
 use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
 use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
@@ -230,6 +231,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			return ['warning' => $this->language->get('error_save')];
 		}
 		$errors = $this->validateManager($settings);
+		if (Appearance::read($settings) === null) $errors['appearance'] = $this->language->get('error_appearance');
 		if (Journal::days($settings) === null) $errors['journal_days'] = $this->language->get('error_journal_days');
 		if (Protection::read($settings) === null) {
 			foreach (Protection::DEFAULTS as $key => $default) {

@@ -1,0 +1,38 @@
+{
+  "code": "ocn_quick_order",
+  "version": "1.7.0",
+  "ocn_schema": {
+    "format": 1,
+    "from": [
+      "1.4.0",
+      "1.5.0",
+      "1.6.0"
+    ],
+    "tables": {
+      "journal": {
+        "create": true,
+        "columns": {
+          "store_id": "integer",
+          "product_id": "integer",
+          "order_id": "integer",
+          "result": "string",
+          "mail": "string",
+          "date_added": "datetime"
+        },
+        "indexes": {
+          "by_date": [
+            "store_id",
+            "date_added"
+          ],
+          "by_product": [
+            "store_id",
+            "product_id"
+          ],
+          "by_store": [
+            "store_id"
+          ]
+        }
+      }
+    }
+  }
+}
