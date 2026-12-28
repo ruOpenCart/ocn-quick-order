@@ -4,6 +4,7 @@ namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Schedule;
 use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
 use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
 use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
@@ -101,7 +102,10 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$fields = Fields::read($settings);
 		if ($fields === null) throw new DomainException('checkout');
 		$fields = array_filter($fields, static fn($field) => $field['enabled']);
-		return compact('store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups', 'fields', 'settings', 'protection');
+		$schedule = Schedule::read($settings);
+		if (!$schedule) throw new DomainException('checkout');
+		if (!isset($fields['callback_time']) || !$schedule['enabled']) $schedule = null;
+		return compact('schedule', 'store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups', 'fields', 'settings', 'protection');
 	}
 
 	private function sign(array $fields): string {
@@ -114,6 +118,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$context['policy']['title'], $context['policy']['description'] ?? ''];
 		// Preserve existing 1.0.2 forms until the visible fields actually change.
 		if ($context['fields']) $data[] = array_map(static fn($field) => $field['required'], $context['fields']);
+		if ($context['schedule']) $data[] = [$context['schedule'], date_default_timezone_get()];
 		if ($context['protection']['captcha']) $data[] = 'captcha';
 		return $this->sign($data);
 	}
@@ -138,6 +143,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				'required' => (bool)$field['required'],
 				'value' => $key === 'email' && $logged ? html_entity_decode($this->customer->getEmail(), ENT_QUOTES, 'UTF-8') : ''
 			];
+		}
+		if ($context['schedule']) {
+			$fields['callback_time']['slots'] = Schedule::slots($context['schedule'], new \DateTimeImmutable());
 		}
 		$token = $nonce . '.' . $this->formMac($id, $nonce, $context);
 		return [
@@ -447,6 +455,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$context = $this->context($id);
 				if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');
 				[$values, $errors] = $this->additionalFields($context['fields'], $post);
+				if ($context['schedule'] && !isset($errors['callback_time']) && $values['callback_time'] !== '') {
+					[$date, $time] = array_pad(explode(' ', $values['callback_time'], 2), 2, '');
+					$slots = Schedule::slots($context['schedule'], new \DateTimeImmutable());
+					if (!in_array($time, $slots[$date] ?? [], true)) $errors['callback_time'] = $this->language->get('error_slot');
+				}
 				$rules = $context['protection'];
 				if ($rules['captcha'] && ($post['captcha'] ?? '') !== (string)array_sum($this->challenge($parts[1]))) {
 					$errors['captcha'] = $this->language->get('error_captcha');

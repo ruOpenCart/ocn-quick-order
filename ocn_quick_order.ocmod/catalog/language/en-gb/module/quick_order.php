@@ -53,3 +53,6 @@ $_['text_customer_subject'] = '{store} — Quick order #{order_id} received';
 $_['text_customer_body'] = '{store} received your quick order #{order_id}. A manager will contact you to confirm the details. This message does not confirm payment. If you did not place this order, you can ignore this email.';
 $_['text_manager_subject'] = '{store} — Quick order #{order_id}';
 $_['text_manager_body'] = "Quick order #{order_id}\n{name} · {telephone} · {email}\nCall time — {callback_time}\n\n{product} × {quantity}\n{options}\nTotal before delivery — {total}\nComment — {comment}\n\nConfirm delivery and payment with the customer.\n{link}";
+$_['text_choose_slot'] = 'Choose a callback time';
+$_['text_slot_help'] = 'Store time. We will try to call during your preferred interval.';
+$_['error_slot'] = 'This time is unavailable. Choose another interval or refresh the page.';

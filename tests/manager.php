@@ -30,7 +30,7 @@ namespace {
 	$core = $argv[1] ?? dirname(__DIR__, 3) . '/upload';
 	$package = dirname(__DIR__) . '/ocn_quick_order.ocmod';
 	foreach (['engine/registry','engine/config','engine/model','engine/controller','library/mail'] as $file) require "$core/system/$file.php";
-	foreach (['system/library/appearance','system/library/fields','system/library/product_error','system/library/journal','system/library/manager','system/library/protection','catalog/model/module/quick_order','admin/controller/event/link'] as $file) require "$package/$file.php";
+	foreach (['system/library/appearance','system/library/fields','system/library/schedule','system/library/product_error','system/library/journal','system/library/manager','system/library/protection','catalog/model/module/quick_order','admin/controller/event/link'] as $file) require "$package/$file.php";
 	set_error_handler(static function ($level, $message) { throw new ErrorException($message); });
 	function verify(bool $ok, string $label): void {
 		if (!$ok) throw new RuntimeException($label);
@@ -121,6 +121,31 @@ namespace {
 		return Capture::$messages;
 	}
 	verify(!submitTest(), 'old settings keep notifications disabled');
+	$s->receipt = [];
+	$s->settings['module_quick_order_fields'] = \Opencart\System\Library\Extension\OcnQuickOrder\Fields::defaults();
+	$s->settings['module_quick_order_fields']['callback_time'] = ['enabled'=>1, 'required'=>1, 'sort_order'=>30];
+	$s->settings['module_quick_order_schedule'] = ['enabled'=>1] + \Opencart\System\Library\Extension\OcnQuickOrder\Schedule::defaults();
+	$form = $model->form(1);
+	$slots = $form['fields']['callback_time']['slots'];
+	$date = array_key_last($slots);
+	$post = ['quick_order_token'=>$form['token'],'name'=>'QA','telephone'=>$s->getTelephone(),'agree'=>'1','product_id'=>1,'quantity'=>2];
+	$post['signature'] = $model->process($post, false)['signature'];
+	foreach (['', '01.01.2001 09:00', $date . ' 01:00–02:00 UTC+00:00'] as $bad) {
+		verify(isset($model->process($post + ['callback_time'=>$bad], true)['error']['callback_time']) && !$s->receipt, 'required, expired or forged slot refused');
+	}
+	$post['callback_time'] = $date . ' ' . $slots[$date][0];
+	$s->settings['module_quick_order_schedule']['step'] = 30;
+	try {
+		$model->process($post, true);
+		throw new RuntimeException('Stale schedule accepted');
+	} catch (DomainException $error) {
+		verify($error->getMessage() === 'form_changed', 'schedule change invalidates an open form');
+	}
+	$s->settings['module_quick_order_schedule']['step'] = 60;
+	verify($model->process($post, true) === ['order_id'=>42], 'listed interval accepted');
+	$s->settings['module_quick_order_schedule']['enabled'] = 0;
+	verify($model->process($post, true) === ['order_id'=>42], 'confirmed order replay survives schedule change');
+	unset($s->settings['module_quick_order_fields'], $s->settings['module_quick_order_schedule']);
 	$s->settings['module_quick_order_customer_status'] = '1';
 	verify(!submitTest('buyer@example.test'), 'hidden email ignored');
 	$s->settings['module_quick_order_fields'] = \Opencart\System\Library\Extension\OcnQuickOrder\Fields::defaults();

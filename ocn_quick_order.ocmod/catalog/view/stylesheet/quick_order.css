@@ -36,7 +36,7 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
 }
 .ocn-quick-order-dialog::backdrop { background: #08132799; backdrop-filter: blur(4px); }
 .ocn-quick-order-dialog [hidden] { display: none !important; }
-.ocn-quick-order-dialog :is(input, textarea, form, div, h2, button) { min-width: 0; }
+.ocn-quick-order-dialog :is(input, select, textarea, form, div, h2, button) { min-width: 0; }
 .ocn-quick-order-dialog textarea { resize: vertical; }
 .ocn-quick-order-dialog [data-qo-range]:not(:empty) { margin-top: .5rem; }
 .ocn-quick-order-head, .ocn-quick-order-totals {

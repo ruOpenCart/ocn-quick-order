@@ -18,6 +18,7 @@ require "$root/admin/model/quick_order.php";
 require "$root/system/library/appearance.php";
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 require "$root/system/library/fields.php";
+require "$root/system/library/schedule.php";
 require "$root/system/library/protection.php";
 $views = "$root/admin/view/template";
 $twig = new Twig\Environment(new Twig\Loader\ArrayLoader([
@@ -46,6 +47,8 @@ foreach ($codes as $code) {
             'manager_tags' => $tags, 'manager_defaults' => $defaults,
             'manager_preview_url' => $mode === 'edit' ? '/preview' : '',
             'quick_order_history_labels' => $_['history_labels'],
+            'schedule' => Opencart\System\Library\Extension\OcnQuickOrder\Schedule::defaults(),
+            'schedule_steps' => Opencart\System\Library\Extension\OcnQuickOrder\Schedule::STEPS,
             'fields' => Opencart\System\Library\Extension\OcnQuickOrder\Fields::defaults(),
             'protection' => Opencart\System\Library\Extension\OcnQuickOrder\Protection::DEFAULTS,
             'save' => '/save', 'store_id' => 0, 'log_total' => 0
@@ -158,6 +161,18 @@ async function run() {
         }
         // Journal input bubbles through the panel containing the manager resend prompt.
         await page.locator('#journal-product_id').dispatchEvent('input')
+        if (mode === 'edit') {
+          await page.click('#quick_order-tab-fields')
+          const callback = page.locator('[data-extra=callback_time] [data-flag=enabled]')
+          const schedule = page.locator('#input-schedule')
+          assert(await schedule.isDisabled())
+          await callback.check()
+          await schedule.check()
+          assert.equal(await page.locator('#quick-order-hours input:visible').count(), 7)
+          await callback.uncheck()
+          assert(!await schedule.isChecked())
+          assert(await page.locator('#quick-order-hours').isHidden())
+        }
         await page.click('#quick_order-tab-appearance')
         const button = page.locator('#design-button-' + lang)
         assert.equal(await button.isEnabled(), mode === 'edit')

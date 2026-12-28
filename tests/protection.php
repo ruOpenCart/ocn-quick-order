@@ -19,7 +19,7 @@ $r->set('db', $db);
 $editor = new Editor($r);
 $meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);
 $schema = new Schema($db);
-foreach (['1.7.0', '1.8.0'] as $from) {
+foreach (['1.7.0', '1.8.0', '1.9.0'] as $from) {
 	verify($schema->plan($meta['code'], $from, $meta) === [], "upgrade from $from leaves journal schema unchanged");
 }
 $meta = json_decode(file_get_contents(__DIR__ . '/schema-1.7.0.json'), true, 512, JSON_THROW_ON_ERROR);

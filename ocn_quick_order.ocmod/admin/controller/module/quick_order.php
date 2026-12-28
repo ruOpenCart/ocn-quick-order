@@ -3,6 +3,7 @@ namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Schedule;
 use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
 use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
 use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
@@ -154,6 +155,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$catalog = $this->catalogLanguage($locale);
 			foreach (Appearance::COPY as $field => $key) $data['appearance_defaults'][$locale][$field] = $catalog[$key];
 		}
+		$data['schedule'] = Schedule::read($settings) ?? Schedule::defaults();
+		$data['schedule_steps'] = Schedule::STEPS;
 		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
 		$data['protection'] = Protection::read($settings) ?? Protection::DEFAULTS;
 		// The Kit requires explicit risk acknowledgement on both restore paths.
@@ -412,6 +415,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$current = $this->model_setting_setting->getSetting('module_quick_order', $id);
 		$settings['module_quick_order_customer_status'] = $post['module_quick_order_customer_status']
 			?? $current['module_quick_order_customer_status'] ?? '0';
+		$settings[Schedule::KEY] = Schedule::read(array_key_exists(Schedule::KEY, $post) ? $post : $current);
 		$appearance = 'module_quick_order_appearance';
 		$settings[$appearance] = array_key_exists($appearance, $post) ? Appearance::read($post, true) : Appearance::read($current);
 		$settings['module_quick_order_journal_days'] = $post['module_quick_order_journal_days']

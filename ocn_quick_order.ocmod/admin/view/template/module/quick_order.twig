@@ -100,7 +100,30 @@
                   <input type="number" class="form-control" name="module_quick_order_fields[{{ key }}][sort_order]" value="{{ field.sort_order|e }}" min="0" max="999" step="1" inputmode="numeric" required aria-describedby="help-field-sort" aria-errormessage="error-fields"/>
                 </label>
               </div>
-              {% if key == 'callback_time' %}<div class="form-text">{{ help_callback_time }}</div>{% endif %}
+              {% if key == 'callback_time' %}
+                <div class="form-text">{{ help_callback_time }}</div>
+                <label class="form-check form-switch mt-2">
+                  <input type="checkbox" class="form-check-input" role="switch" id="input-schedule" name="module_quick_order_schedule[enabled]" value="1"{% if schedule.enabled %} checked{% endif %} aria-controls="quick-order-hours"/>
+                  {{ entry_schedule }}
+                </label>
+                <div id="quick-order-hours"{% if not schedule.enabled %} hidden{% endif %}>
+                  <p class="form-text" id="help-schedule">{{ help_schedule }}</p>
+                  <div class="row g-2">
+                    {% for day, hours in schedule.days %}
+                      <label class="col-12 col-sm-6 col-lg-3">
+                        {{ _context['text_weekday_' ~ day] }}
+                        <input type="text" class="form-control" value="{{ hours|e }}" name="module_quick_order_schedule[days][{{ day }}]" dir="ltr" maxlength="11" placeholder="{{ text_closed|e }}" aria-describedby="help-schedule"/>
+                      </label>
+                    {% endfor %}
+                    <label class="col-12 col-sm-6 col-lg-3">
+                      {{ entry_interval }}
+                      <select name="module_quick_order_schedule[step]" class="form-select">
+                        {% for step in schedule_steps %}<option value="{{ step }}"{% if schedule.step == step %} selected{% endif %}>{{ step }}</option>{% endfor %}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              {% endif %}
             </fieldset>
           {% endfor %}
         </section>

@@ -3,6 +3,7 @@ namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Schedule;
 use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
 use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
 use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
@@ -326,6 +327,10 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				}
 			}
 			if (!$errors) $errors['warning'] = $this->language->get('error_save');
+		}
+		$schedule = Schedule::read($settings);
+		if (!$schedule || ($schedule['enabled'] && empty(Fields::read($settings)['callback_time']['enabled']))) {
+			$errors['fields'] = $this->language->get('error_schedule');
 		}
 		if (Fields::read($settings) === null) $errors['fields'] = $this->language->get('error_fields');
 		$choices = $this->choices($storeId);

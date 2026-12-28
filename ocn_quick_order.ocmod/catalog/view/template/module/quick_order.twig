@@ -38,7 +38,20 @@
       {% set input = inputs[key] %}
       <div>
         <label class="form-label" for="input-qo-{{ key }}">{{ input.label }}{% if not field.required %} <small>({{ text_optional }})</small>{% endif %}</label>
-        {% if key == 'comment' %}
+        {% if field.slots is defined %}
+          <select id="input-qo-{{ key }}" name="{{ key }}" class="form-select" {% if field.required %}required{% endif %}
+                  aria-describedby="qo-hours error-qo-{{ key }}" data-qo-contact data-ocn-required-message="{{ text_choose_slot|e }}">
+            <option value="">{{ text_choose_slot }}</option>
+            {% for date, slots in field.slots %}
+              <optgroup label="{{ date|e }}">
+                {% for time in slots %}
+                  <option value="{{ date|e }} {{ time|e }}">{{ date|e }} {{ time|e }}</option>
+                {% endfor %}
+              </optgroup>
+            {% endfor %}
+          </select>
+          <small class="form-text" id="qo-hours">{{ text_slot_help }}</small>
+        {% elseif key == 'comment' %}
           <textarea rows="3" id="input-qo-{{ key }}" name="{{ key }}" maxlength="{{ input.size }}" autocomplete="off" {% if field.required %}required{% endif %}
                     class="form-control" aria-describedby="error-qo-{{ key }}" data-qo-contact data-ocn-required-message="{{ input.error|e }}">{{ field.value|e }}</textarea>
         {% else %}

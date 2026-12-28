@@ -61,6 +61,11 @@
   const fieldsError = form.querySelector('#error-fields')
   const actions = container.querySelector('.quick_order-actions')
   const purge = form.querySelector('[data-purge]')
+  const schedule = form.querySelector('#input-schedule')
+  const callback = form.querySelector('[data-extra="callback_time"] [data-flag="enabled"]')
+  const hours = form.querySelector('#quick-order-hours')
+  const dayFields = [...hours.querySelectorAll('input, select')]
+  let savedHours = dayFields.map(field => field.value)
   const customerStatus = form.querySelector('#input-customer-status')
   const emailEnabled = form.querySelector('[data-extra="email"] [data-flag="enabled"]')
   const managerStatus = form.querySelector('#input-manager-status')
@@ -386,12 +391,18 @@
   let savedJournalDays = journalDays.valueAsNumber
   const snapshot = () => JSON.stringify([status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
     ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
+    schedule.checked, ...dayFields.map(field => field.value),
     customerStatus.checked, managerStatus.checked, ...managerFields.map(field => field.value),
     ...protectionFields.map(field => field === captcha ? field.checked : field.value)])
 
   function render() {
     renderDesign()
     if (captcha) preview.querySelector('[data-preview-captcha]').hidden = !captcha.checked
+    schedule.disabled = !callback.checked
+    if (!callback.checked) schedule.checked = false
+    // Do not submit a hidden, unfinished draft when switching back to free text.
+    if (!schedule.checked && !hours.hidden) dayFields.forEach((field, i) => { field.value = savedHours[i] })
+    hours.hidden = !schedule.checked
     customerStatus.disabled = !emailEnabled.checked
     if (!emailEnabled.checked) customerStatus.checked = false
     managerEmails.required = managerStatus.checked
@@ -457,6 +468,13 @@
     }
   }
 
+  for (const control of [schedule, ...dayFields]) {
+    control.addEventListener('input', () => {
+      render()
+      fieldsError.hidden = message.hidden = true
+      dirtyLabel.hidden = saved === snapshot()
+    })
+  }
   for (const control of [status, purge, customerStatus, ...fields]) {
     control.addEventListener('change', () => {
       dirtyLabel.hidden = saved === snapshot()
@@ -496,6 +514,7 @@
       return
     }
     const body = new FormData(form)
+    body.set(schedule.name, schedule.checked ? '1' : '0')
     body.set(customerStatus.name, customerStatus.checked ? '1' : '0')
     // Unchecked and disabled switches are absent from FormData.
     for (const { enabled, required } of extras) {
@@ -537,6 +556,7 @@
         location.assign(data.redirect || container.querySelector('[data-cancel]').href)
         return
       }
+      savedHours = dayFields.map(field => field.value)
       saved = snapshot()
       savedDays = days
       savedJournalDays = journalDays.valueAsNumber
