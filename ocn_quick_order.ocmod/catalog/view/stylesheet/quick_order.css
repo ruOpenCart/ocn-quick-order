@@ -22,7 +22,8 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
   --qo-accent: var(--ocn-focus, var(--bs-primary, #0d6efd));
   width: min(31rem, 100% - 1.25rem);
   max-width: none;
-  max-height: calc(var(--qo-visible-height, 100dvh) - 1.25rem);
+  /* A zoomed page can have a smaller containing block than 100dvh. */
+  max-height: calc(min(100%, var(--qo-visible-height, 100dvh)) - 1.25rem);
   margin: auto;
   padding: 0;
   background: var(--qo-panel);

@@ -108,6 +108,7 @@ function counts(): array {
 function submit(string $case, array $data, string $expected, int $prior = 0): int {
 	global $lang, $curl, $events, $log, $template, $db;
 	$before = counts();
+	$cursor = (int)one("SELECT MAX(id) FROM oc_ocn_quick_order_journal");
 	$digits = preg_replace('/\D/', '', $data['telephone']);
 	// The fixture has one store, one client IP and unformatted phones on accepted orders.
 	$recent = $db->query("SELECT COUNT(IF(r.date_added>NOW()-INTERVAL 10 MINUTE,1,NULL)) ip,
@@ -152,12 +153,26 @@ function submit(string $case, array $data, string $expected, int $prior = 0): in
 		'ip-limit' => ['ip'],
 		default => []
 	};
-	traceRow(['case' => $case, 'expected' => $expected, 'prior' => array_map('intval', $recent),
+	$journal = $db->query("SELECT store_id, product_id, order_id, result, mail FROM oc_ocn_quick_order_journal WHERE id > $cursor")->fetch_all(MYSQLI_ASSOC);
+	$result = match ($case) {
+		'changed-phone-old-token' => 'conflict',
+		'fourth-per-phone' => 'limit_phone',
+		'ip-limit' => 'limit_ip',
+		default => match ($expected) {
+			'create', 'smtp_failure' => 'created',
+			'limit' => 'limit_product',
+			default => $expected
+		}
+	};
+	$delivery = match ($expected) { 'create' => 'sent', 'smtp_failure' => 'failed', default => 'none' };
+	$journalOK = count($journal) === 1 && (int)$journal[0]['store_id'] === 0 && (int)$journal[0]['product_id'] === 40
+		&& (int)$journal[0]['order_id'] === $id && $journal[0]['result'] === $result && $journal[0]['mail'] === $delivery;
+	traceRow(['journal' => $journal, 'case' => $case, 'expected' => $expected, 'prior' => array_map('intval', $recent),
 		'limits' => $limits, 'active' => $active,
 		'http' => $status, 'curl' => curl_errno($curl), 'response' => $response,
 		'db_delta' => array_combine(['orders','products','history','receipts'], $delta), 'group' => $order,
-		'smtp' => $mail, 'log' => $entries, 'checks' => compact('httpOK','dbOK','mailOK','logOK','windowOK')]);
-	if (!$dbOK || !$httpOK || !$mailOK || !$logOK || !$windowOK) throw new RuntimeException("Failed $case, see trace above");
+		'smtp' => $mail, 'log' => $entries, 'checks' => compact('httpOK','dbOK','mailOK','logOK','windowOK','journalOK')]);
+	if (!$journalOK || !$dbOK || !$httpOK || !$mailOK || !$logOK || !$windowOK) throw new RuntimeException("Failed $case, see trace above");
 	return $id;
 }
 
