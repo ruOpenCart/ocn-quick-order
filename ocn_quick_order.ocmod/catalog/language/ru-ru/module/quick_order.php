@@ -1,4 +1,6 @@
 <?php
+$_['text_customer_subject'] = '{store} — заявка №{order_id} получена';
+$_['text_customer_body'] = 'Магазин «{store}» получил вашу заявку №{order_id}. Менеджер свяжется с вами для уточнения деталей. Это письмо не подтверждает оплату. Если вы не оформляли заказ, просто проигнорируйте письмо.';
 $_['text_manager_subject'] = '{store} — Быстрый заказ №{order_id}';
 $_['text_manager_body'] = "Быстрый заказ №{order_id}\n{name} · {telephone} · {email}\nВремя звонка — {callback_time}\n\n{product} × {quantity}\n{options}\nСумма без доставки — {total}\nКомментарий — {comment}\n\nСогласуйте с покупателем доставку и оплату.\n{link}";
 $_['button_quick_order'] = 'Купить в один клик';

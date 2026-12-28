@@ -109,6 +109,14 @@
                  data-preview-loading="{{ text_manager_preview_loading|e }}" data-preview-ready="{{ text_manager_preview_ready|e }}" data-preview-error="{{ error_manager_preview|e }}"{% endif %}>
           <div>
             <label class="form-check form-switch">
+              <input type="hidden" name="module_quick_order_customer_status" value="0"/>
+              <input type="checkbox" class="form-check-input" name="module_quick_order_customer_status" id="input-customer-status" role="switch" value="1"{% if customer_status %} checked{% endif %} aria-describedby="help-customer-status"/>
+              {{ entry_customer_status }}
+            </label>
+            <div class="form-text" id="help-customer-status">{{ help_customer_status }}</div>
+          </div>
+          <div>
+            <label class="form-check form-switch">
               <input type="hidden" name="module_quick_order_manager_status" value="0"/>
               <input type="checkbox" class="form-check-input" name="module_quick_order_manager_status" id="input-manager-status" role="switch" value="1"{% if manager_status %} checked{% endif %} aria-describedby="help-manager-status"/>
               {{ entry_manager_status }}
@@ -243,6 +251,8 @@
           </div>
         </section>
         <section role="tabpanel" id="quick_order-journal" aria-labelledby="quick_order-tab-journal" hidden
+                 data-resend="{{ resend_url|e }}" data-repeat="{{ button_resend|e }}" data-first="{{ error_resend_save|e }}"
+                 data-customer="{{ confirm_resend_customer|e }}" data-manager="{{ confirm_resend_manager|e }}" data-unknown="{{ error_resend_unknown|e }}"
                  data-loading="{{ text_journal_loading|e }}" data-failed="{{ error_journal_request|e }}" data-empty="{{ text_journal_empty|e }}"
                  data-summary="{{ text_journal_summary|e }}" data-cleared="{{ text_journal_cleared|e }}" data-range="{{ error_journal_range|e }}">
           <div>

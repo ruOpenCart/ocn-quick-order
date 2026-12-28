@@ -4,9 +4,9 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 /** A separate, disposable record of signed submissions. No request or contact data. */
 final class Journal {
 	public const DAYS = 30;
-	public const RESULTS = ['created', 'replay', 'conflict', 'limit_ip', 'limit_phone', 'limit_product',
+	public const RESULTS = ['created', 'customer', 'resend_customer', 'resend_manager', 'replay', 'conflict', 'limit_ip', 'limit_phone', 'limit_product',
 		'captcha', 'trap', 'fields', 'stock', 'minimum', 'quantity', 'option', 'quote', 'form', 'busy', 'checkout', 'error'];
-	public const MAIL = ['none', 'disabled', 'sent', 'partial', 'failed'];
+	public const MAIL = ['none', 'disabled', 'sent', 'partial', 'failed', 'missing', 'pending'];
 
 	public static function days(array $settings): ?int {
 		$value = $settings['module_quick_order_journal_days'] ?? self::DAYS;

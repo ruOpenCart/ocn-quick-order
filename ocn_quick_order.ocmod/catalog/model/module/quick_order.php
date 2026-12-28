@@ -338,9 +338,10 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	public function process(array $post, bool $submit): array {
 		$result = null;
 		$mail = 'none';
+		$customerMail = null;
 		$order = 0;
 		try {
-			$reply = $this->evaluate($post, $submit, $result, $mail);
+			$reply = $this->evaluate($post, $submit, $result, $mail, $customerMail);
 			$order = (int)($reply['order_id'] ?? 0);
 			if ($result !== null) {
 				if ($order) $result = $result === 'replay' ? 'replay' : 'created';
@@ -369,6 +370,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 					$this->load->model('setting/setting');
 					$days = Journal::days($this->model_setting_setting->getSetting('module_quick_order', $store));
 					Journal::record($this->db, $store, (int)$post['product_id'], $order, $result, $mail, $days ?? Journal::DAYS);
+					if ($order && $customerMail !== null) {
+						Journal::record($this->db, $store, (int)$post['product_id'], $order, 'customer', $customerMail, $days ?? Journal::DAYS);
+					}
 				} catch (Throwable $error) {
 					$this->report('Quick order diagnostics unavailable');
 				}
@@ -376,7 +380,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 	}
 
-	private function evaluate(array $post, bool $submit, ?string &$result, string &$mail): array {
+	private function evaluate(array $post, bool $submit, ?string &$result, string &$mail, ?string &$customerMail): array {
 		$id = filter_var($post['product_id'] ?? null, FILTER_VALIDATE_INT);
 		$token = $post['quick_order_token'] ?? null;
 		if ($id < 1 || !is_string($token) || !preg_match('/^((\d{10})-[a-f0-9]{32})\.([a-f0-9]{64})(?:\.([a-f0-9]{64}))?$/D', $token, $parts)
@@ -498,6 +502,14 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$mail = (new Manager($this->registry))->notify($orderId, $context['settings'], $context['code'], $quote['preview'], $name, $telephone, $values);
 			} catch (Throwable $error) {
 				Manager::failure($this->log, $orderId, 0);
+			}
+		}
+		if (isset($context['fields']['email']) && in_array($context['settings']['module_quick_order_customer_status'] ?? 0, [1, '1'], true)) {
+			try {
+				$customerMail = (new Manager($this->registry))->confirm($orderId, $values['email']);
+			} catch (Throwable $error) {
+				$customerMail = 'failed';
+				Manager::failure($this->log, $orderId, 0, true);
 			}
 		}
 		return ['order_id' => $orderId];

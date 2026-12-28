@@ -12,9 +12,9 @@ class Manager extends \Opencart\System\Engine\Model {
 	}
 
 	/** Log the slot, never the address, message, SMTP response or credentials. */
-	public static function failure(object $log, int $orderId, int $slot): void {
+	public static function failure(object $log, int $orderId, int $slot, bool $customer = false): void {
 		try {
-			$log->write("Quick order #$orderId: manager mail failed (recipient $slot)");
+			$log->write($customer ? "Quick order #$orderId: customer mail failed" : "Quick order #$orderId: manager mail failed (recipient $slot)");
 		} catch (Throwable $ignored) {
 			// A broken log must not change the response for a committed order.
 		}
@@ -46,16 +46,38 @@ class Manager extends \Opencart\System\Engine\Model {
 		return compact('subject', 'body');
 	}
 
-	public function notify(int $orderId, array $settings, string $code, array $preview, string $name, string $telephone, array $values): string {
+	public function notify(int $orderId, array $settings, string $code, array $preview, string $name, string $telephone, array $values, array $language = [], array $config = []): string {
 		$emails = explode(',', $settings['module_quick_order_manager_emails'] ?? '');
-		$store = html_entity_decode((string)$this->config->get('config_name'), ENT_QUOTES, 'UTF-8');
-		$message = self::render($this->language->get('text_manager_subject'), $this->language->get('text_manager_body'),
+		$store = $this->storeName($config);
+		$message = self::render($language['text_manager_subject'] ?? $this->language->get('text_manager_subject'),
+			$language['text_manager_body'] ?? $this->language->get('text_manager_body'),
 			$store, $orderId, $settings, $code, $preview, $name, $telephone, $values);
-		$config = $this->config;
-		$engine = (string)$config->get('config_mail_engine');
-		$transport = ['parameter' => $config->get('config_mail_parameter')];
+		return $this->deliver($orderId, $emails, $store, $message, $config, false);
+	}
+
+	private function storeName(array $config): string {
+		return str_replace(["\r", "\n"], '', html_entity_decode((string)($config['config_name'] ?? $this->config->get('config_name')), ENT_QUOTES, 'UTF-8'));
+	}
+
+	/** A receipt is deliberately independent of manager templates and internal links. */
+	public function confirm(int $orderId, string $email, array $language = [], array $config = []): string {
+		$address = trim(htmlspecialchars_decode($email, ENT_COMPAT));
+		if (!filter_var($address, FILTER_VALIDATE_EMAIL)) return 'missing';
+		$store = $this->storeName($config);
+		$tokens = ['{store}' => $store, '{order_id}' => (string)$orderId];
+		$message = [
+			'subject' => strtr($language['text_customer_subject'] ?? $this->language->get('text_customer_subject'), $tokens),
+			'body' => strtr($language['text_customer_body'] ?? $this->language->get('text_customer_body'), $tokens)
+		];
+		return $this->deliver($orderId, [$address], $store, $message, $config, true);
+	}
+
+	private function deliver(int $orderId, array $emails, string $store, array $message, array $config, bool $customer): string {
+		$get = fn(string $key) => $config[$key] ?? $this->config->get($key);
+		$engine = (string)$get('config_mail_engine');
+		$transport = ['parameter' => $get('config_mail_parameter')];
 		foreach (['hostname', 'username', 'password', 'port', 'timeout'] as $key) {
-			$value = $config->get('config_mail_smtp_' . $key);
+			$value = $get('config_mail_smtp_' . $key);
 			$transport['smtp_' . $key] = $key === 'password' ? html_entity_decode((string)$value, ENT_QUOTES, 'UTF-8') : $value;
 		}
 		$seen = [];
@@ -66,7 +88,7 @@ class Manager extends \Opencart\System\Engine\Model {
 			if (isset($seen[$key])) continue;
 			$seen[$key] = true;
 			if (!$engine || !filter_var($address, FILTER_VALIDATE_EMAIL)) {
-				self::failure($this->log, $orderId, $index + 1);
+				self::failure($this->log, $orderId, $index + 1, $customer);
 				continue;
 			}
 			// Keep transport warnings out of the storefront JSON and logs.
@@ -77,7 +99,7 @@ class Manager extends \Opencart\System\Engine\Model {
 			try {
 				$mail = new Mail($engine, $transport);
 				$mail->setTo($address);
-				$mail->setFrom($config->get('config_email'));
+				$mail->setFrom($get('config_email'));
 				$mail->setSender($store);
 				$mail->setSubject($message['subject']);
 				$mail->setText($message['body']);
@@ -88,7 +110,7 @@ class Manager extends \Opencart\System\Engine\Model {
 				restore_error_handler();
 			}
 			if ($sent) $accepted++;
-			else self::failure($this->log, $orderId, $index + 1);
+			else self::failure($this->log, $orderId, $index + 1, $customer);
 		}
 		return !$accepted ? 'failed' : ($accepted === count($seen) ? 'sent' : 'partial');
 	}

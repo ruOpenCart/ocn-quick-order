@@ -61,6 +61,8 @@
   const fieldsError = form.querySelector('#error-fields')
   const actions = container.querySelector('.quick_order-actions')
   const purge = form.querySelector('[data-purge]')
+  const customerStatus = form.querySelector('#input-customer-status')
+  const emailEnabled = form.querySelector('[data-extra="email"] [data-flag="enabled"]')
   const managerStatus = form.querySelector('#input-manager-status')
   const managerEmails = form.querySelector('[data-manager="manager_emails"]')
   const managerFields = [...form.querySelectorAll('[data-manager]')]
@@ -211,7 +213,39 @@
       }
     }
     tr.insertCell().textContent = row.result
-    tr.insertCell().textContent = row.mail
+    const mail = tr.insertCell()
+    mail.textContent = row.mail
+    if (labels.resend && ['customer', 'manager'].includes(row.resend)) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'btn btn-sm btn-outline-primary ms-2'
+      button.textContent = labels.repeat
+      const prompt = labels[row.resend].replace('%s', row.order_id)
+      button.setAttribute('aria-label', labels.repeat + ' · ' + prompt)
+      button.addEventListener('click', async () => {
+        if (clearing || saving) return
+        if (saved !== snapshot()) return notify(labels.first, 'danger')
+        if (!window.confirm(prompt)) return
+        clearing = actions.inert = button.disabled = true
+        try {
+          const response = await fetch(labels.resend, {
+            method: 'POST', mode: 'same-origin', redirect: 'error',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body: new URLSearchParams({ event: row.id, ack: '1' })
+          })
+          if (!response.ok) throw new Error()
+          const data = await response.json()
+          notify(data.success || data.error || labels.unknown, data.success ? 'success' : 'danger')
+        } catch {
+          notify(labels.unknown, 'danger')
+        } finally {
+          clearing = actions.inert = false
+          await loadJournal(page)
+          if (!journal.hidden) summary.focus()
+        }
+      })
+      mail.append(button)
+    }
   }
 
   async function loadJournal(requested = 1, erase = false) {
@@ -352,12 +386,14 @@
   let savedJournalDays = journalDays.valueAsNumber
   const snapshot = () => JSON.stringify([status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
     ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
-    managerStatus.checked, ...managerFields.map(field => field.value),
+    customerStatus.checked, managerStatus.checked, ...managerFields.map(field => field.value),
     ...protectionFields.map(field => field === captcha ? field.checked : field.value)])
 
   function render() {
     renderDesign()
     if (captcha) preview.querySelector('[data-preview-captcha]').hidden = !captcha.checked
+    customerStatus.disabled = !emailEnabled.checked
+    if (!emailEnabled.checked) customerStatus.checked = false
     managerEmails.required = managerStatus.checked
     for (const field of fields) field.required = status.checked && !('optional' in field.dataset)
     preview.querySelector('[data-preview-disabled]').hidden = status.checked
@@ -421,7 +457,7 @@
     }
   }
 
-  for (const control of [status, purge, ...fields]) {
+  for (const control of [status, purge, customerStatus, ...fields]) {
     control.addEventListener('change', () => {
       dirtyLabel.hidden = saved === snapshot()
       message.hidden = true
@@ -460,6 +496,7 @@
       return
     }
     const body = new FormData(form)
+    body.set(customerStatus.name, customerStatus.checked ? '1' : '0')
     // Unchecked and disabled switches are absent from FormData.
     for (const { enabled, required } of extras) {
       body.set(enabled.name, enabled.checked ? '1' : '0')

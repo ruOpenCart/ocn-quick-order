@@ -3,6 +3,7 @@ namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
 use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
 use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
 
@@ -85,6 +86,85 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$rows = $this->db->query("SELECT j.id,j.date_added,j.product_id,$order AS order_id,j.result,j.mail
 			FROM $table j$join WHERE $sql ORDER BY j.id DESC LIMIT $offset,20")->rows;
 		return compact('rows', 'page', 'pages', 'total', 'through');
+	}
+
+	/** Resolve recipients and order data server-side. The caller supplies only the original event. */
+	public function resend(int $store, int $event): string {
+		$table = DB_PREFIX . 'ocn_quick_order_journal';
+		$lock = hash('sha256', DB_DATABASE . ':' . DB_PREFIX . ":quick_order_mail:$store:$event");
+		if (!(int)$this->db->query("SELECT GET_LOCK('$lock',0) AS acquired")->row['acquired']) return 'busy';
+		try {
+			$row = $this->db->query("SELECT j.result,j.product_id,o.order_id,o.email,o.language_code
+				FROM $table j JOIN " . DB_PREFIX . "order o ON o.order_id=j.order_id AND o.store_id=j.store_id
+				JOIN " . DB_PREFIX . "ocn_quick_order r ON r.order_id=o.order_id AND r.store_id=j.store_id AND r.product_id=j.product_id
+				WHERE j.id=$event AND j.store_id=$store AND j.result IN ('created','customer')
+				AND j.mail IN ('sent','failed','partial') AND o.order_status_id>0 LIMIT 1")->row;
+			if (!$row) return 'unavailable';
+
+			$this->load->model('setting/setting');
+			$settings = $this->model_setting_setting->getSetting('module_quick_order', $store);
+			$customer = $row['result'] === 'customer';
+			$target = $customer ? 'customer' : 'manager';
+			if (empty($settings['module_quick_order_status']) || empty($settings['module_quick_order_' . $target . '_status'])) return 'unavailable';
+			if ($customer && (empty(Fields::read($settings)['email']['enabled']) || !filter_var(htmlspecialchars_decode($row['email'], ENT_COMPAT), FILTER_VALIDATE_EMAIL))) return 'unavailable';
+			if (!$customer && $this->validateManager($settings)) return 'unavailable';
+			$order = (int)$row['order_id'];
+			$product = (int)$row['product_id'];
+			$result = 'resend_' . $target;
+			if ($this->db->query("SELECT id FROM $table WHERE store_id=$store AND order_id=$order AND result='$result'
+				AND date_added > NOW() - INTERVAL 60 SECOND LIMIT 1")->num_rows) return 'busy';
+
+			$locale = $row['language_code'] === 'ru-ru' ? 'ru-ru' : 'en-gb';
+			$_ = [];
+			require DIR_EXTENSION . "ocn_quick_order/catalog/language/$locale/module/quick_order.php";
+			$config = $this->model_setting_setting->getSetting('config', $store);
+			$sender = new Manager($this->registry);
+			// Persist the attempt before SMTP. A timeout must not lead to an automatic retry.
+			$this->db->query("INSERT INTO $table (store_id,product_id,order_id,result,mail,date_added)
+				VALUES ($store,$product,$order,'$result','pending',NOW())");
+			$id = $this->db->getLastId();
+			try {
+				$status = $customer ? $sender->confirm($order, $row['email'], $_, $config)
+					: $this->repeatManager($sender, $store, $order, $product, $settings, $locale, $_, $config);
+			} catch (\Throwable $e) {
+				Manager::failure($this->log, $order, 0, $customer);
+				$status = 'failed';
+			}
+			$this->db->query("UPDATE $table SET mail='$status' WHERE id=$id AND store_id=$store");
+			return $status;
+		} finally {
+			$this->db->query("SELECT RELEASE_LOCK('$lock')");
+		}
+	}
+
+	private function repeatManager(Manager $sender, int $store, int $order, int $product, array $settings,
+		string $locale, array $language, array $config): string {
+		$row = $this->db->query("SELECT o.firstname,o.telephone,o.email,o.comment,o.total,o.currency_code,o.currency_value,
+			p.name,p.quantity,p.order_product_id FROM " . DB_PREFIX . "order o JOIN " . DB_PREFIX . "order_product p ON p.order_id=o.order_id
+			WHERE o.order_id=$order AND o.store_id=$store AND p.product_id=$product LIMIT 1")->row;
+		if (!$row) return 'failed';
+		$line = (int)$row['order_product_id'];
+		$decode = static fn(string $s): string => html_entity_decode($s, ENT_QUOTES, 'UTF-8');
+		$options = [];
+		foreach ($this->db->query("SELECT name,value FROM " . DB_PREFIX . "order_option WHERE order_id=$order AND order_product_id=$line ORDER BY order_option_id")->rows as $option) {
+			$options[] = array_map($decode, $option);
+		}
+		$preview = ['name' => $decode($row['name']), 'quantity' => $row['quantity'], 'options' => $options,
+			'total' => $decode($this->currency->format((float)$row['total'], $row['currency_code'], (float)$row['currency_value']))];
+		$values = ['email' => $row['email']];
+		// Only read the two fields from the module's own structured order comment.
+		$comment = explode("\n", $row['comment'], 2);
+		if ($comment[0] === $language['text_order_comment']) {
+			$rest = $comment[1] ?? '';
+			foreach (['callback_time', 'comment'] as $field) {
+				$prefix = $language['entry_' . $field] . ' — ';
+				if (!str_starts_with($rest, $prefix)) continue;
+				$parts = explode("\n", substr($rest, strlen($prefix)), $field === 'comment' ? 1 : 2);
+				$values[$field] = $parts[0];
+				$rest = $parts[1] ?? '';
+			}
+		}
+		return $sender->notify($order, $settings, $locale, $preview, $decode($row['firstname']), $row['telephone'], $values, $language, $config);
 	}
 
 	public function clearJournal(int $store, int $through): void {
@@ -231,6 +311,10 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			return ['warning' => $this->language->get('error_save')];
 		}
 		$errors = $this->validateManager($settings);
+		$customer = $settings['module_quick_order_customer_status'] ?? 0;
+		if (!in_array($customer, [0, 1, '0', '1'], true) || ($customer && empty(Fields::read($settings)['email']['enabled']))) {
+			$errors['warning'] = $this->language->get('error_customer_email');
+		}
 		if (Appearance::read($settings) === null) $errors['appearance'] = $this->language->get('error_appearance');
 		if (Journal::days($settings) === null) $errors['journal_days'] = $this->language->get('error_journal_days');
 		if (Protection::read($settings) === null) {

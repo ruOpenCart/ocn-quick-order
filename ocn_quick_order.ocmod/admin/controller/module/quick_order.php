@@ -162,6 +162,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$labels[$prompt] .= "\n\n" . $this->language->get('confirm_restore_retention');
 		}
 		$data['quick_order_history_labels'] = json_encode($labels, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+		$data['customer_status'] = !empty($settings['module_quick_order_customer_status']);
+		$data['resend_url'] = $this->user->hasPermission('modify', self::ROUTE) && $this->user->hasPermission('access', 'sale/order')
+			? $this->url->link(self::ROUTE . '.resend', $query, true) : '';
 		$data['manager_status'] = !empty($settings['module_quick_order_manager_status']);
 		$data['manager_emails'] = $settings['module_quick_order_manager_emails'] ?? '';
 		$data['manager_url'] = $settings['module_quick_order_manager_url'] ?? '';
@@ -206,6 +209,31 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->journalRequest(false);
 	}
 
+	public function resend(): void {
+		if (!$this->allowed(true)) return;
+		try {
+			$store = $this->storeId();
+			$post = $this->request->post;
+			$event = $post['event'] ?? '';
+			if (!$this->user->hasPermission('access', 'sale/order') || $store < 0 || !isset($this->request->get['store_id'])
+				|| ($post['ack'] ?? '') !== '1' || !is_string($event) || !preg_match('/^[1-9]\d{0,9}$/D', $event)
+				|| (int)$event > 4294967295) throw new \InvalidArgumentException();
+			$this->load->model('extension/ocn_quick_order/quick_order');
+			$status = $this->model_extension_ocn_quick_order_quick_order->resend($store, (int)$event);
+			$json = match ($status) {
+				'sent' => ['success' => $this->language->get('text_attempt_mail_sent')],
+				'busy' => ['error' => $this->language->get('error_resend_busy')],
+				'partial', 'failed' => ['error' => $this->language->get('text_attempt_mail_' . $status)],
+				default => ['error' => $this->language->get('error_resend_unavailable')]
+			};
+		} catch (\InvalidArgumentException $e) {
+			$json = ['error' => $this->language->get('error_permission')];
+		} catch (\Throwable $e) {
+			$json = ['error' => $this->language->get('error_resend_unknown')];
+		}
+		$this->response->setOutput(json_encode($json, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+	}
+
 	public function clearJournal(): void {
 		$this->journalRequest(true);
 	}
@@ -227,9 +255,14 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			} else {
 				$json = $model->journal($id, $post, $this->user->hasPermission('access', 'sale/order'));
 				$this->load->model('setting/setting');
-				$json['days'] = Journal::days($this->model_setting_setting->getSetting('module_quick_order', $id)) ?? Journal::DAYS;
+				$settings = $this->model_setting_setting->getSetting('module_quick_order', $id);
+				$json['days'] = Journal::days($settings) ?? Journal::DAYS;
 				$labels = $this->journalResults();
 				foreach ($json['rows'] as &$row) {
+					$target = match ($row['result']) { 'created' => 'manager', 'customer' => 'customer', default => '' };
+					$row['resend'] = $target && $row['order_id'] && $this->user->hasPermission('modify', self::ROUTE)
+						&& !empty($settings['module_quick_order_status']) && !empty($settings['module_quick_order_' . $target . '_status'])
+						&& in_array($row['mail'], ['sent','partial','failed'], true) ? $target : '';
 					$row['result'] = $labels[$row['result']] ?? $labels['error'];
 					$mail = in_array($row['mail'], Journal::MAIL, true) ? $row['mail'] : 'none';
 					$row['mail'] = $this->language->get('text_attempt_mail_' . $mail);
@@ -377,6 +410,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 
 		$this->load->model('setting/setting');
 		$current = $this->model_setting_setting->getSetting('module_quick_order', $id);
+		$settings['module_quick_order_customer_status'] = $post['module_quick_order_customer_status']
+			?? $current['module_quick_order_customer_status'] ?? '0';
 		$appearance = 'module_quick_order_appearance';
 		$settings[$appearance] = array_key_exists($appearance, $post) ? Appearance::read($post, true) : Appearance::read($current);
 		$settings['module_quick_order_journal_days'] = $post['module_quick_order_journal_days']

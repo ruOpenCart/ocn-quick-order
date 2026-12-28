@@ -108,19 +108,34 @@ namespace {
 		require __DIR__ . '/protection.php';
 		exit;
 	}
-	function submitTest(): array {
+	function submitTest(string $email = ''): array {
 		global $model, $s, $config, $lang, $package;
 		$s->receipt = Capture::$messages = Capture::$events = $s->log = [];
 		$config->set('config_language', $s->locale);
 		require "$package/catalog/language/$s->locale/module/quick_order.php";
 		foreach ($_ as $key=>$value) $lang->set($key, $value);
-		$post = ['quick_order_token'=>$model->form(1)['token'],'name'=>'QA','telephone'=>$s->getTelephone(),'agree'=>'1','product_id'=>1,'quantity'=>2];
+		$post = ['email'=>$email,'quick_order_token'=>$model->form(1)['token'],'name'=>'QA','telephone'=>$s->getTelephone(),'agree'=>'1','product_id'=>1,'quantity'=>2];
 		$post['signature'] = $model->process($post, false)['signature'];
 		$first = $model->process($post, true);
 		if ($first !== ['order_id'=>42] || $first !== $model->process($post, true)) throw new RuntimeException('Receipt mismatch');
 		return Capture::$messages;
 	}
 	verify(!submitTest(), 'old settings keep notifications disabled');
+	$s->settings['module_quick_order_customer_status'] = '1';
+	verify(!submitTest('buyer@example.test'), 'hidden email ignored');
+	$s->settings['module_quick_order_fields'] = \Opencart\System\Library\Extension\OcnQuickOrder\Fields::defaults();
+	$s->settings['module_quick_order_fields']['email']['enabled'] = 1;
+	verify(!submitTest(), 'optional blank email skipped');
+	foreach (['en-gb'=>'quick order #42', 'ru-ru'=>'заявку №42'] as $locale=>$expected) {
+		$s->locale = $locale;
+		$m = submitTest('buyer@example.test');
+		verify(count($m) === 1 && $m[0]['to'] === 'buyer@example.test' && str_contains($m[0]['text'], $expected)
+			&& !preg_match('/@|admin|token|QA/', $m[0]['text']), "$locale customer receipt without personal details on replay");
+	}
+	$s->locale = 'en-gb';
+	submitTest('throw@example.test');
+	verify(count($s->log) === 1 && !str_contains(implode('', $s->log), 'private'), 'customer failure redacted');
+	unset($s->settings['module_quick_order_customer_status'], $s->settings['module_quick_order_fields']);
 	$s->settings += ['module_quick_order_manager_status'=>1, 'module_quick_order_manager_emails'=>'one@example.test, ONE@example.test',
 		'module_quick_order_manager_url'=>'https://shop.example.test/admin/index.php'];
 	$m = submitTest();
@@ -159,6 +174,11 @@ namespace {
 
 	require "$package/admin/model/quick_order.php";
 	$editor = new class($r) extends \Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder {
+		public array $attempts = [];
+		public function resend(int $store, int $event): string {
+			$this->attempts[] = [$store, $event];
+			return count($this->attempts) === 1 ? 'sent' : 'busy';
+		}
 		public function choices(int $storeId): array { return ['order_status_id'=>[1=>'Call'],'information_id'=>[1=>'Policy'],'privacy'=>0]; }
 	};
 	$r->set('model_setting_setting', new class {
@@ -175,6 +195,7 @@ namespace {
 	require "$package/admin/language/en-gb/module/quick_order.php";
 	foreach ($_ as $key=>$value) $lang->set($key, $value);
 	$valid = ['module_quick_order_manager_url'=>'https://example.test/desk/index.php'] + $s->settings;
+	verify(isset($editor->validate(['module_quick_order_customer_status'=>'1'] + $valid, 0)['warning']), 'reject receipts without an email field');
 	verify(!$editor->validate($valid, 0), 'valid manager settings');
 	foreach ([
 		['emails',''], ['emails',"qa@example.test\r\nBcc: a@example.test"], ['emails',str_repeat('qa@example.test,', 10) . 'last@example.test'],
@@ -190,16 +211,31 @@ namespace {
 	$admin = new class {
 		public array $get = ['store_id'=>'0','user_token'=>'test'];
 		public array $post = [], $server = ['REQUEST_METHOD'=>'POST'], $headers = [];
-		public bool $modify = true;
+		public bool $modify = true, $orders = true;
 		public array $result = [];
 		public function language($route) {}
 		public function model($route) {}
-		public function hasPermission($type, $route) { return $type === 'access' || $this->modify; }
+		public function hasPermission($type, $route) { return $route === 'sale/order' ? $this->orders : ($type === 'access' || $this->modify); }
 		public function addHeader($header) { $this->headers[] = $header; }
 		public function setOutput($output) { $this->result = json_decode($output, true, 512, JSON_THROW_ON_ERROR); }
 	};
 	foreach (['user','request','response','load'] as $key) $r->set($key, $admin);
 	$s->data['user_token'] = 'test';
+	$resend = static function ($event = '9', $ack = '1') use ($admin, $controller) {
+		$admin->post = compact('event', 'ack') + ['email'=>'ignored@example.test'];
+		$admin->result = [];
+		$controller->resend();
+		return $admin->result;
+	};
+	$admin->orders = false;
+	verify(isset($resend()['error']), 'resend requires access to orders');
+	$admin->orders = true;
+	$admin->modify = false;
+	verify(isset($resend()['error']), 'resend requires modify permission');
+	$admin->modify = true;
+	verify(isset($resend('9','0')['error'], $resend('0')['error'], $resend(['9'])['error']) && !$editor->attempts, 'reject unconfirmed or invalid events');
+	verify(isset($resend()['success']) && $editor->attempts === [[0,9]], 'resend by store and event only');
+	verify($resend()['error'] === $lang->get('error_resend_busy'), 'resend cooldown shown');
 	$draft = static function ($code, $template = '', $url = '') use ($admin, $controller) {
 		$admin->post = compact('code','template','url');
 		$admin->result = [];
