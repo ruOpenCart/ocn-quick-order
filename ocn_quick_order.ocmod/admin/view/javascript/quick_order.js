@@ -65,8 +65,8 @@
   const emailEnabled = form.querySelector('[data-extra="email"] [data-flag="enabled"]')
   const managerStatus = form.querySelector('#input-manager-status')
   const managerEmails = form.querySelector('[data-manager="manager_emails"]')
-  const managerFields = [...form.querySelectorAll('[data-manager]')]
   const managerPanel = form.querySelector('#quick_order-manager')
+  const managerFields = [...managerPanel.querySelectorAll('[data-manager]')]
   const managerUrl = form.querySelector('[data-manager="manager_url"]')
 
   for (const editor of managerPanel.querySelectorAll('[data-mail-editor]')) {

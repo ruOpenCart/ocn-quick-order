@@ -156,6 +156,8 @@ async function run() {
         } else {
           for (const code of Object.keys(defaults)) await check(page, code)
         }
+        // Journal input bubbles through the panel containing the manager resend prompt.
+        await page.locator('#journal-product_id').dispatchEvent('input')
         await page.click('#quick_order-tab-appearance')
         const button = page.locator('#design-button-' + lang)
         assert.equal(await button.isEnabled(), mode === 'edit')
