@@ -46,7 +46,7 @@ class Manager extends \Opencart\System\Engine\Model {
 		return compact('subject', 'body');
 	}
 
-	public function notify(int $orderId, array $settings, string $code, array $preview, string $name, string $telephone, array $values): void {
+	public function notify(int $orderId, array $settings, string $code, array $preview, string $name, string $telephone, array $values): string {
 		$emails = explode(',', $settings['module_quick_order_manager_emails'] ?? '');
 		$store = html_entity_decode((string)$this->config->get('config_name'), ENT_QUOTES, 'UTF-8');
 		$message = self::render($this->language->get('text_manager_subject'), $this->language->get('text_manager_body'),
@@ -59,6 +59,7 @@ class Manager extends \Opencart\System\Engine\Model {
 			$transport['smtp_' . $key] = $key === 'password' ? html_entity_decode((string)$value, ENT_QUOTES, 'UTF-8') : $value;
 		}
 		$seen = [];
+		$accepted = 0;
 		foreach (array_slice($emails, 0, 10) as $index => $address) {
 			$address = trim($address);
 			$key = strtolower($address);
@@ -86,7 +87,9 @@ class Manager extends \Opencart\System\Engine\Model {
 			} finally {
 				restore_error_handler();
 			}
-			if (!$sent) self::failure($this->log, $orderId, $index + 1);
+			if ($sent) $accepted++;
+			else self::failure($this->log, $orderId, $index + 1);
 		}
+		return !$accepted ? 'failed' : ($accepted === count($seen) ? 'sent' : 'partial');
 	}
 }

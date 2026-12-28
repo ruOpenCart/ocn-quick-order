@@ -23,6 +23,7 @@
       button.tabIndex = selected ? 0 : -1
       document.getElementById(button.getAttribute('aria-controls')).hidden = !selected
     }
+    if (!journal.hidden && !clearing) loadJournal()
   }
 
   for (const tab of tabs) {
@@ -163,10 +164,152 @@
     })
   }
 
-  const protectionFields = [...form.querySelectorAll('[data-protection]')]
+  const journal = form.querySelector('#quick_order-journal')
+  const filters = container.querySelector('#form-quick_order-journal')
+  const labels = journal.dataset
+  const rows = journal.querySelector('[data-journal-rows]')
+  const table = rows.closest('[role="region"]')
+  const summary = journal.querySelector('[data-journal-status]')
+  const pages = journal.querySelector('[data-journal-pages]')
+  const prev = pages.querySelector('[data-journal-prev]')
+  const next = pages.querySelector('[data-journal-next]')
+  const clear = journal.querySelector('[data-journal-clear]')
+  const from = filters.elements.from
+  const to = filters.elements.to
+  let pending
+  let clearing = false
+  let through = 0
+  let page = 1
+
+  function resetJournal() {
+    pending?.abort()
+    pending = null
+    through = 0
+    if (clear) clear.disabled = true
+    pages.hidden = table.hidden = true
+    rows.replaceChildren()
+    summary.className = summary.textContent = ''
+    to.setCustomValidity('')
+  }
+
+  function appendJournalRow(row) {
+    const tr = rows.insertRow()
+    tr.insertCell().textContent = row.id
+    tr.insertCell().textContent = row.date_added
+    tr.insertCell().textContent = Number(row.product_id) > 0 ? row.product_id : '—'
+    const order = tr.insertCell()
+    order.textContent = Number(row.order_id) > 0 ? '#' + row.order_id : '—'
+    if (Number(row.order_id) > 0 && row.order_url) {
+      const url = new URL(row.order_url, location.href)
+      if (url.origin === location.origin && url.protocol === location.protocol) {
+        const link = document.createElement('a')
+        link.href = url.href
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.textContent = order.textContent
+        order.replaceChildren(link)
+      }
+    }
+    tr.insertCell().textContent = row.result
+    tr.insertCell().textContent = row.mail
+  }
+
+  async function loadJournal(requested = 1, erase = false) {
+    if (clearing || saving) return
+    const data = erase ? new FormData() : new FormData(filters)
+    if (erase) {
+      if (!clear?.dataset.journalClear || !through || !clear.dataset.confirm) return
+      const store = journal.querySelector('[data-journal-store]').textContent
+      if (!window.confirm([store, clear.dataset.confirm].join('\n\n'))) return
+      data.set('ack', '1')
+      data.set('through', String(through))
+      clearing = true
+      actions.inert = true
+      for (const field of filters.elements) field.disabled = true
+      journal.querySelector('[data-journal-reset]').disabled = true
+    } else {
+      to.setCustomValidity(to.value && from.value > to.value ? labels.range : '')
+      if (!filters.reportValidity()) return
+      data.set('page', String(requested))
+    }
+    const focus = pages.contains(document.activeElement) || document.activeElement === clear
+    resetJournal()
+    summary.textContent = labels.loading
+    const controller = new AbortController()
+    pending = controller
+    const timeout = setTimeout(() => controller.abort(), 15000)
+    let cleared = false
+    try {
+      const response = await fetch(erase ? clear.dataset.journalClear : filters.action, {
+        method: 'POST', body: data, signal: controller.signal, mode: 'same-origin', redirect: 'error',
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+      })
+      const result = await response.json()
+      if (pending !== controller) return
+      if (typeof result?.error === 'string' && result.error) {
+        summary.className = 'alert alert-danger mb-0'
+        summary.textContent = result.error
+        return
+      }
+      if (!response.ok) throw new Error()
+      if (erase) {
+        if (result?.success !== true) throw new Error()
+        cleared = true
+        notify(labels.cleared, 'success')
+        return
+      }
+      if (!Array.isArray(result?.rows)) throw new Error()
+      for (const row of result.rows) appendJournalRow(row)
+      page = Number(result.page)
+      through = Number(result.through)
+      if (clear) clear.disabled = !Number.isSafeInteger(through) || through < 1
+      table.hidden = !result.rows.length
+      pages.hidden = !(result.pages > 1)
+      prev.disabled = page <= 1
+      next.disabled = page >= result.pages
+      summary.textContent = (table.hidden ? labels.empty + ' ' : '') + labels.summary
+        .replace('{total}', result.total).replace('{page}', page || 1)
+        .replace('{pages}', result.pages || 1).replace('{days}', result.days)
+    } catch {
+      if (pending === controller) {
+        summary.className = 'alert alert-danger mb-0'
+        summary.textContent = labels.failed
+      }
+    } finally {
+      clearTimeout(timeout)
+      if (pending === controller) {
+        pending = null
+        if (erase) {
+          clearing = actions.inert = false
+          for (const field of filters.elements) field.disabled = false
+          journal.querySelector('[data-journal-reset]').disabled = false
+          if (cleared) loadJournal()
+        }
+        if (focus && !journal.hidden && document.activeElement === document.body) summary.focus()
+      }
+    }
+  }
+
+  filters.addEventListener('submit', event => {
+    event.preventDefault()
+    loadJournal()
+  })
+  journal.addEventListener('input', resetJournal)
+  journal.querySelector('[data-journal-reset]').addEventListener('click', () => {
+    filters.reset()
+    resetJournal()
+    loadJournal()
+  })
+  prev.addEventListener('click', () => loadJournal(page - 1))
+  next.addEventListener('click', () => loadJournal(page + 1))
+  clear?.addEventListener('click', () => loadJournal(1, true))
+
+  const protectionFields = [...form.querySelectorAll('[data-protection]:enabled')]
   const captcha = form.querySelector('#input-captcha')
   const retention = form.querySelector('#input-retention_days')
   let savedDays = Number(retention?.defaultValue || 0)
+  const journalDays = form.querySelector('#input-journal_days')
+  let savedJournalDays = journalDays.valueAsNumber
   const snapshot = () => JSON.stringify([status.checked, purge.checked, ...fields.map(field => field.value),
     ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
     managerStatus.checked, ...managerFields.map(field => field.value),
@@ -246,7 +389,7 @@
   }
   form.addEventListener('submit', async event => {
     event.preventDefault()
-    if (saving) return
+    if (saving || clearing) return
     const errors = {}
     for (const { sort } of extras) {
       const invalid = !sort.validity.valid || !/^\d{1,3}$/.test(sort.value)
@@ -281,6 +424,10 @@
       if (!retention.dataset.confirm || !window.ocnRiskText || !window.confirm(retention.dataset.confirm + '\n\n' + window.ocnRiskText)) return
       body.set('retention_ack', '1')
     }
+    if (!journalDays.disabled && journalDays.valueAsNumber < savedJournalDays) {
+      if (!journalDays.dataset.confirm || !window.confirm(journalDays.dataset.confirm)) return
+      body.set('journal_ack', '1')
+    }
     const close = event.submitter?.name === 'close'
     if (close) body.set('close', '1')
     saving = true
@@ -305,6 +452,7 @@
       }
       saved = snapshot()
       savedDays = days
+      savedJournalDays = journalDays.valueAsNumber
       dirtyLabel.hidden = true
       historyPanel.dispatchEvent(new Event('ocn:settings-saved'))
       notify(data.success, 'success')
@@ -314,6 +462,7 @@
       form.inert = actions.inert = false
       form.removeAttribute('aria-busy')
       saving = false
+      if (!journal.hidden) loadJournal()
       focus.focus({ preventScroll: true })
       focus.scrollIntoView({ block: 'nearest' })
     }

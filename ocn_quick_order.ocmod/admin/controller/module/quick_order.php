@@ -2,6 +2,7 @@
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
 use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
 use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
 
@@ -155,6 +156,11 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['manager_status'] = !empty($settings['module_quick_order_manager_status']);
 		$data['manager_emails'] = $settings['module_quick_order_manager_emails'] ?? '';
 		$data['manager_url'] = $settings['module_quick_order_manager_url'] ?? '';
+		$data['journal_url'] = $this->url->link(self::ROUTE . '.journal', $query, true);
+		$data['journal_clear_url'] = $this->user->hasPermission('modify', self::ROUTE)
+			? $this->url->link(self::ROUTE . '.clearJournal', $query, true) : '';
+		$data['journal_results'] = $this->journalResults();
+		$data['journal_days'] = Journal::days($settings) ?? Journal::DAYS;
 		$data['manager_templates'] = $settings['module_quick_order_manager_templates'] ?? [];
 		if ($data['manager_preview_url']) {
 			foreach (['ru-ru', 'en-gb'] as $code) {
@@ -180,7 +186,59 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput($this->load->view(self::ROUTE, $data));
 	}
 
-	private function allowed(bool $plainError = false): bool {
+
+	private function journalResults(): array {
+		$labels = [];
+		foreach (Journal::RESULTS as $code) $labels[$code] = $this->language->get('text_attempt_' . $code);
+		return $labels;
+	}
+
+	public function journal(): void {
+		$this->journalRequest(false);
+	}
+
+	public function clearJournal(): void {
+		$this->journalRequest(true);
+	}
+
+	private function journalRequest(bool $clear): void {
+		if (!$this->allowed(true, $clear)) return;
+		try {
+			$id = $this->storeId();
+			if ($id < 0 || !isset($this->request->get['store_id'])) throw new \InvalidArgumentException();
+			$this->load->model('extension/ocn_quick_order/quick_order');
+			$model = $this->model_extension_ocn_quick_order_quick_order;
+			$post = $this->request->post;
+			if ($clear) {
+				$through = $post['through'] ?? '';
+				if (($post['ack'] ?? '') !== '1' || !is_string($through) || !preg_match('/^[1-9]\d{0,9}$/D', $through)
+					|| (int)$through > 4294967295) throw new \InvalidArgumentException();
+				$model->clearJournal($id, (int)$through);
+				$json = ['success' => true];
+			} else {
+				$json = $model->journal($id, $post, $this->user->hasPermission('access', 'sale/order'));
+				$this->load->model('setting/setting');
+				$json['days'] = Journal::days($this->model_setting_setting->getSetting('module_quick_order', $id)) ?? Journal::DAYS;
+				$labels = $this->journalResults();
+				foreach ($json['rows'] as &$row) {
+					$row['result'] = $labels[$row['result']] ?? $labels['error'];
+					$mail = in_array($row['mail'], Journal::MAIL, true) ? $row['mail'] : 'none';
+					$row['mail'] = $this->language->get('text_attempt_mail_' . $mail);
+					foreach (['id', 'product_id', 'order_id'] as $key) $row[$key] = (int)$row[$key];
+					$row['order_url'] = $row['order_id'] ? $this->url->link('sale/order.info',
+						'user_token=' . $this->session->data['user_token'] . '&order_id=' . $row['order_id'], true) : '';
+				}
+				unset($row);
+			}
+		} catch (\InvalidArgumentException $e) {
+			$json = ['error' => $this->language->get('error_attempt_input')];
+		} catch (\Throwable $e) {
+			$json = ['error' => $this->language->get('error_attempt_storage')];
+		}
+		$this->response->setOutput(json_encode($json, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+	}
+
+	private function allowed(bool $plainError = false, bool $modify = true): bool {
 		$this->load->language(self::ROUTE);
 		$this->response->addHeader('Content-Type: application/json');
 		$this->response->addHeader('Cache-Control: no-store');
@@ -188,7 +246,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 
 		if (($this->request->server['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($token) || !$token
 			|| !hash_equals($this->session->data['user_token'] ?? '', $token)
-			|| !$this->user->hasPermission('access', self::ROUTE) || !$this->user->hasPermission('modify', self::ROUTE)) {
+			|| !$this->user->hasPermission('access', self::ROUTE) || ($modify && !$this->user->hasPermission('modify', self::ROUTE))) {
 			$this->response->setOutput(json_encode(['error' => $plainError ? $this->language->get('error_permission') : ['warning' => $this->language->get('error_permission')]]));
 
 			return false;
@@ -310,6 +368,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 
 		$this->load->model('setting/setting');
 		$current = $this->model_setting_setting->getSetting('module_quick_order', $id);
+		$settings['module_quick_order_journal_days'] = $post['module_quick_order_journal_days']
+			?? $current['module_quick_order_journal_days'] ?? Journal::DAYS;
 		foreach (Protection::DEFAULTS as $key => $default) {
 			$field = 'module_quick_order_' . $key;
 			$settings[$field] = $post[$field] ?? $current[$field] ?? $default;
@@ -318,6 +378,11 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->load->model('extension/ocn_quick_order/quick_order');
 		$model = $this->model_extension_ocn_quick_order_quick_order;
 		$errors = $model->validate($settings, $id);
+		$journalDays = Journal::days($settings);
+		if ($journalDays !== null && $journalDays < (Journal::days($current) ?? Journal::DAYS)
+			&& ($post['journal_ack'] ?? '') !== '1') {
+			$errors['journal_days'] = $this->language->get('confirm_journal_days');
+		}
 		$protection = Protection::read($settings);
 		$days = $protection['retention_days'] ?? 0;
 		$previous = Protection::read($current)['retention_days'] ?? 0;

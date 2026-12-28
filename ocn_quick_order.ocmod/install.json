@@ -2,8 +2,23 @@
   "name": "OCN: Quick Order",
   "description": "Кнопка «Купить в один клик»: заказ одного товара с выбранными опциями по имени и телефону, подтверждает менеджер. Работает со штатной темой и с AI Simple, без jQuery.",
   "code": "ocn_quick_order",
-  "version": "1.6.0",
-  "ocn_schema": {"format": 1, "from": ["1.4.0", "1.5.0"], "tables": []},
+  "version": "1.7.0",
+  "ocn_schema": {
+    "format": 1,
+    "from": ["1.4.0", "1.5.0", "1.6.0"],
+    "tables": {
+      "journal": {
+        "create": true,
+        "columns": {
+          "store_id": "integer", "product_id": "integer", "order_id": "integer",
+          "result": "string", "mail": "string", "date_added": "datetime"
+        },
+        "indexes": {
+          "by_date": ["store_id", "date_added"], "by_product": ["store_id", "product_id"], "by_store": ["store_id"]
+        }
+      }
+    }
+  },
   "author": "OCN",
   "link": "https://github.com/ruOpenCart/ocn-quick-order",
   "compatibility": {
@@ -13,8 +28,8 @@
   },
   "ocn": {
     "notice": {
-      "ru-ru": "Очистка журнала удаляет записи заявок, отметки быстрых заказов и связи с согласиями.",
-      "en-gb": "Clearing the log removes request records, quick order badges and links to consents."
+      "ru-ru": "Очистка диагностики удаляет только события заявок. Удаление модуля с включённой очисткой удалит отметки быстрых заказов и связи с согласиями во всех магазинах.",
+      "en-gb": "Clearing diagnostics removes only submission events. Uninstalling with cleanup enabled removes quick order badges and consent links across all stores."
     },
     "release": {
       "repository": "ruOpenCart/ocn-quick-order",

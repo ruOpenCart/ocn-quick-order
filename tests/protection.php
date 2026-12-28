@@ -19,8 +19,13 @@ $r->set('db', $db);
 $editor = new Editor($r);
 $meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);
 $schema = new Schema($db);
-foreach (['1.4.0', '1.5.0'] as $from) {
-	verify($schema->plan($meta['code'], $from, $meta) === [], "1.6.0 preserves consent schema from $from");
+foreach (['1.4.0', '1.5.0', '1.6.0'] as $from) {
+	$journalPlan = $schema->plan($meta['code'], $from, $meta);
+	$schema->apply($journalPlan, false, false);
+	$schema->verify($journalPlan, true);
+	$schema->apply($journalPlan, true, false);
+	$schema->verify($journalPlan, false);
+	verify(true, "journal update and empty rollback from $from");
 }
 $meta = json_decode(file_get_contents(__DIR__ . '/schema-1.4.0.json'), true, 512, JSON_THROW_ON_ERROR);
 foreach ($meta['ocn_schema']['from'] as $version) {
@@ -33,6 +38,7 @@ foreach ($meta['ocn_schema']['from'] as $version) {
 }
 $editor->ensureTable();
 $editor->ensureTable();
+$schema->verify($journalPlan, true);
 $schema->verify($plan, true);
 verify(true, 'repeated setup matches updater');
 $db->query('CREATE TABLE oc_product (product_id INT, master_id INT, price DECIMAL(10,2))');
@@ -57,21 +63,32 @@ function rejected(array $post, string $reason): bool {
 	try { $model->process($post, true); } catch (DomainException $e) { return $e->getMessage() === $reason; }
 	return false;
 }
+function latestAttempt(): array {
+	global $db;
+	return $db->query('SELECT * FROM oc_ocn_quick_order_journal ORDER BY id DESC LIMIT 1')->row;
+}
 $plain = signedForm();
+verify(!latestAttempt(), 'form and quote are not logged');
 verify(!isset($plain['captcha']) && Protection::read([]) === Protection::DEFAULTS, 'upgrade keeps original defaults');
 verify(rejected($plain + ['website'=>'bot'], 'warning'), 'honeypot');
 $s->settings['module_quick_order_captcha'] = 1;
 verify(rejected($plain, 'form_changed'), 'captcha enabled after page load');
 $post = signedForm();
 verify(isset($model->process(['captcha'=>'0'] + $post, true)['error']['captcha']), 'wrong captcha');
+verify(latestAttempt()['result'] === 'captcha', 'captcha diagnosis');
 verify(!$db->query('SELECT * FROM oc_ocn_quick_order')->num_rows, 'invalid submissions leave no receipt');
+verify(rejected(['signature'=>'invalid'] + $post, 'changed') && latestAttempt()['result'] === 'quote', 'stale quote diagnosis');
+verify(rejected(['quantity'=>6] + $post, 'maximum') && latestAttempt()['result'] === 'stock', 'stock diagnosis');
 verify($model->process($post, true)['order_id'] === 42, 'order without Privacy');
+verify(latestAttempt()['result'] === 'created' && latestAttempt()['mail'] === 'disabled', 'order without notification');
 verify($model->process($post, true)['order_id'] === 42, 'retry precedes limits');
+verify(latestAttempt()['result'] === 'replay' && latestAttempt()['mail'] === 'none', 'replay does not send');
+verify(rejected(['telephone'=>'2025550102'] + $post, 'limit') && latestAttempt()['result'] === 'conflict', 'phone change distinguished from limits');
 $db->query('UPDATE oc_ocn_quick_order SET date_added=DATE_SUB(NOW(),INTERVAL 5 MINUTE)');
 foreach (['product','phone','ip'] as $type) {
 	$s->settings["module_quick_order_limit_$type"] = '1';
 	$s->settings["module_quick_order_minutes_$type"] = '9';
-	verify(rejected(signedForm(), 'limit'), "limit $type");
+	verify(rejected(signedForm(), 'limit') && latestAttempt()['result'] === "limit_$type", "limit $type");
 	$s->settings["module_quick_order_minutes_$type"] = '4';
 	$s->history = false;
 	try {
@@ -115,6 +132,7 @@ $db->query('UPDATE oc_ocn_quick_order_consent SET order_id=41 WHERE order_id=42'
 $db->query("CREATE TRIGGER qa_consent BEFORE INSERT ON oc_ocn_consent FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='private failure'");
 verify($model->process(signedForm(), true)['order_id'] === 42, 'Privacy failure keeps order');
 verify($editor->consentFailures(0) === [42] && !$editor->consentFailures(1) && !str_contains(implode('', $s->log), 'private failure'), 'store warning without private details');
+require __DIR__ . '/journal.php';
 $r->set('load', new class { public function language(...$args) {} });
 require "$package/admin/language/en-gb/module/quick_order.php";
 foreach ($_ as $key=>$value) $lang->set('ocn_quick_order_' . $key, $value);

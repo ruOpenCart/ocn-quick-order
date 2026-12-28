@@ -109,6 +109,18 @@
   .quick_order-controls .form-check-input { margin-block-start: .2em; }
 }
 
+.quick_order-journal-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  align-items: end;
+  gap: 1rem;
+}
+.quick_order-journal-filters > div { min-width: 0; }
+#quick_order-journal .btn { min-height: 44px; white-space: normal; }
+#quick_order-journal table { overflow-wrap: normal; }
+#quick_order-journal :is(th, td):nth-child(-n+4) { white-space: nowrap; }
+#quick_order-journal .table-responsive:focus-visible { outline: 2px solid var(--bs-primary); }
+
 .quick_order-sample {
   --qo-bg: #fff;
   --qo-ink: #182434;

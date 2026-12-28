@@ -3,6 +3,7 @@ namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
+use Opencart\System\Library\Extension\OcnQuickOrder\Journal;
 use Opencart\System\Library\Extension\OcnQuickOrder\Manager;
 use Opencart\System\Library\Extension\OcnQuickOrder\Protection;
 use Opencart\System\Library\Extension\OcnQuickOrder\ProductError;
@@ -332,13 +333,64 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	public function process(array $post, bool $submit): array {
+		$result = null;
+		$mail = 'none';
+		$order = 0;
+		try {
+			$reply = $this->evaluate($post, $submit, $result, $mail);
+			$order = (int)($reply['order_id'] ?? 0);
+			if ($result !== null) {
+				if ($order) $result = $result === 'replay' ? 'replay' : 'created';
+				elseif (isset($reply['error']['captcha'])) $result = 'captcha';
+				elseif (!empty($reply['retryable'])) $result = 'busy';
+				else $result = 'fields';
+			}
+			return $reply;
+		} catch (DomainException $e) {
+			if ($result === 'error') {
+				$result = match ($e->getMessage()) {
+					'unavailable', 'maximum', 'stock_option' => 'stock',
+					'minimum', 'quantity' => $e->getMessage(),
+					'option', 'invalid_option', 'required_option', 'text_option' => 'option',
+					'form_changed' => 'form',
+					'changed' => 'quote',
+					default => 'checkout'
+				};
+			}
+			throw $e;
+		} finally {
+			// After rollback/commit and lock release. Diagnostics must never replace the real response.
+			if ($result !== null) {
+				try {
+					$store = (int)$this->config->get('config_store_id');
+					$this->load->model('setting/setting');
+					$days = Journal::days($this->model_setting_setting->getSetting('module_quick_order', $store));
+					Journal::record($this->db, $store, (int)$post['product_id'], $order, $result, $mail, $days ?? Journal::DAYS);
+				} catch (Throwable $error) {
+					$this->report('Quick order diagnostics unavailable');
+				}
+			}
+		}
+	}
+
+	private function evaluate(array $post, bool $submit, ?string &$result, string &$mail): array {
 		$id = filter_var($post['product_id'] ?? null, FILTER_VALIDATE_INT);
 		$token = $post['quick_order_token'] ?? null;
 		if ($id < 1 || !is_string($token) || !preg_match('/^((\d{10})-[a-f0-9]{32})\.([a-f0-9]{64})(?:\.([a-f0-9]{64}))?$/D', $token, $parts)
 			|| (int)$parts[2] < time() - 3600 || (int)$parts[2] > time()) throw new DomainException('warning');
 
+		$store = (int)$this->config->get('config_store_id');
+		$base = $parts[1] . '.' . $parts[3];
+		if (isset($parts[4]) && !hash_equals($this->sign([$base, $id, $store, $this->customer->getId()]), $parts[4])) {
+			throw new DomainException('changed');
+		}
+		// Ignore quotes and unauthenticated garbage. Older tokens are checked against the full context below.
 		if ($submit) {
-			if (($post['website'] ?? '') !== '') throw new DomainException('warning');
+			if (isset($parts[4])) $result = 'error';
+			if (($post['website'] ?? '') !== '') {
+				if ($result !== null) $result = 'trap';
+				throw new DomainException('warning');
+			}
 			$name = is_string($post['name'] ?? null) ? trim(html_entity_decode($post['name'], ENT_QUOTES, 'UTF-8')) : '';
 			$telephone = is_string($post['telephone'] ?? null) ? trim($post['telephone']) : '';
 			$digits = preg_replace('/\D/', '', $telephone);
@@ -352,15 +404,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 		// A receipt belongs to this session even if stock or consent has changed
 		// since commit. Older forms still need the original full context check.
-		$store = (int)$this->config->get('config_store_id');
-		$base = $parts[1] . '.' . $parts[3];
-		if (isset($parts[4]) && !hash_equals($this->sign([$base, $id, $store, $this->customer->getId()]), $parts[4])) {
-			throw new DomainException('changed');
-		}
 		if (!$submit || !isset($parts[4])) {
 			$context = $this->context($id);
 			if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');
 			if (!$submit) return $this->calculate($context, $post, $token)['preview'];
+			$result = 'error';
 		}
 
 		$table = self::TABLE;
@@ -373,7 +421,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		try {
 			$old = $this->db->query("SELECT order_id,phone_hash FROM $table WHERE request_key='$key' AND store_id=$store")->row;
 			if ($old) {
-				if (!$old['order_id'] || !hash_equals($old['phone_hash'], $phone)) throw new DomainException('limit');
+				if (!$old['order_id'] || !hash_equals($old['phone_hash'], $phone)) {
+					$result = 'conflict';
+					throw new DomainException('limit');
+				}
+				$result = 'replay';
 				return ['order_id' => (int)$old['order_id']];
 			}
 			$this->db->query('START TRANSACTION');
@@ -402,6 +454,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 					$minutes = $rules['minutes_' . $type];
 					if ($this->db->query("SELECT 1 FROM $table WHERE store_id=$store AND $filter
 						AND date_added>DATE_SUB(NOW(), INTERVAL $minutes MINUTE) LIMIT $offset,1")->num_rows) {
+						$result = 'limit_' . $type;
 						throw new DomainException('limit');
 					}
 				}
@@ -435,9 +488,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$this->report("Quick order cleanup failed for store $store");
 			}
 		}
+		$mail = 'disabled';
 		if (!empty($context['settings']['module_quick_order_manager_status'])) {
+			$mail = 'failed';
 			try {
-				(new Manager($this->registry))->notify($orderId, $context['settings'], $context['code'], $quote['preview'], $name, $telephone, $values);
+				$mail = (new Manager($this->registry))->notify($orderId, $context['settings'], $context['code'], $quote['preview'], $name, $telephone, $values);
 			} catch (Throwable $error) {
 				Manager::failure($this->log, $orderId, 0);
 			}

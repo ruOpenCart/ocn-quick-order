@@ -31,11 +31,12 @@
       <button type="submit" form="form-quick_order" class="btn btn-primary" name="close" value="1"><i class="fa-solid fa-check" aria-hidden="true"></i> {{ button_save_close }}</button>
     </div>
     <div class="alert" role="status" tabindex="-1" data-message hidden></div>
+    <form id="form-quick_order-journal" method="post" action="{{ journal_url|e }}" hidden></form>
     <div class="quick_order-layout ocn-layout">
       <form id="form-quick_order" class="card" action="{{ save }}" method="post" novalidate
             data-text-discard="{{ text_discard|e }}" data-error-save="{{ error_save|e }}" data-saving="{{ text_saving|e }}">
         <div class="quick_order-tabs ocn-tabs" role="tablist" aria-label="{{ text_edit }}">
-          {% for id, caption in {general: tab_general, fields: tab_fields, manager: tab_manager, protection: tab_protection, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
+          {% for id, caption in {general: tab_general, fields: tab_fields, manager: tab_manager, protection: tab_protection, journal: tab_journal, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
             <button type="button" id="quick_order-tab-{{ id }}" role="tab" aria-controls="quick_order-{{ id }}" aria-selected="{{ loop.first ? 'true' : 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ caption }}</button>
           {% endfor %}
         </div>
@@ -201,6 +202,63 @@
             <div class="invalid-feedback" id="error-retention_days"></div>
             <div class="form-text" id="help-retention_days">{{ help_retention_days }}</div>
           </div>
+          <div>
+            <label class="form-label" for="input-journal_days">{{ entry_journal_days }}</label>
+            <input type="number" class="form-control" name="module_quick_order_journal_days" id="input-journal_days" value="{{ journal_days|e }}" min="1" max="3650" step="1" inputmode="numeric" required{% if not journal_clear_url %} disabled{% endif %}
+                   data-protection="journal_days" data-error="{{ error_journal_days|e }}" data-confirm="{{ confirm_journal_days|e }}" aria-describedby="help-journal_days" aria-errormessage="error-journal_days"/>
+            <div class="invalid-feedback" id="error-journal_days"></div>
+            <div class="form-text" id="help-journal_days">{{ help_journal_days }}</div>
+          </div>
+        </section>
+        <section role="tabpanel" id="quick_order-journal" aria-labelledby="quick_order-tab-journal" hidden
+                 data-loading="{{ text_journal_loading|e }}" data-failed="{{ error_journal_request|e }}" data-empty="{{ text_journal_empty|e }}"
+                 data-summary="{{ text_journal_summary|e }}" data-cleared="{{ text_journal_cleared|e }}" data-range="{{ error_journal_range|e }}">
+          <div>
+            {% for store in stores %}
+              {% if store_id == store.store_id %}<h2 data-journal-store>{{ entry_store }} · {{ store.name|e }} (#{{ store_id }})</h2>{% endif %}
+            {% endfor %}
+            <div class="form-text">{{ help_journal_store }}</div>
+          </div>
+          <div class="quick_order-journal-filters">
+            {% for key in ['from', 'to', 'product_id'] %}
+              <div>
+                <label class="form-label" for="journal-{{ key }}">{{ _context['entry_journal_' ~ key] }}</label>
+                <input form="form-quick_order-journal" class="form-control" id="journal-{{ key }}" name="{{ key }}"{% if key == 'product_id' %} type="number" min="1" max="2147483647" step="1" inputmode="numeric"{% else %} type="date"{% endif %}/>
+              </div>
+            {% endfor %}
+            <div>
+              <label class="form-label" for="journal-result">{{ column_journal_result }}</label>
+              <select form="form-quick_order-journal" class="form-select" id="journal-result" name="result">
+                <option value="">{{ text_journal_all }}</option>
+                {% for key, label in journal_results %}<option value="{{ key|e }}">{{ label|e }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="submit" form="form-quick_order-journal" class="btn btn-primary">{{ button_journal_apply }}</button>
+            <button type="button" class="btn btn-light" data-journal-reset>{{ button_journal_reset }}</button>
+          </div>
+          <div role="status" tabindex="-1" data-journal-status></div>
+          <div class="table-responsive" role="region" aria-label="{{ tab_journal|e }}" tabindex="0" hidden>
+            <table class="table table-hover align-middle mb-0">
+              <thead><tr>
+                {% for key in ['id', 'date', 'product', 'order', 'result', 'mail'] %}
+                  <th scope="col">{{ _context['column_journal_' ~ key] }}</th>
+                {% endfor %}
+              </tr></thead>
+              <tbody data-journal-rows></tbody>
+            </table>
+          </div>
+          <div class="d-flex flex-wrap gap-2" data-journal-pages hidden>
+            <button type="button" class="btn btn-outline-primary" data-journal-prev>{{ button_journal_prev }}</button>
+            <button type="button" class="btn btn-outline-primary" data-journal-next>{{ button_journal_next }}</button>
+          </div>
+          {% if journal_clear_url %}
+            <div class="border-top pt-3">
+              <p id="help-journal-clear">{{ help_journal_clear }}</p>
+              <button type="button" class="btn btn-outline-danger" data-journal-clear="{{ journal_clear_url|e }}" data-confirm="{{ confirm_journal_clear|e }}" aria-describedby="help-journal-clear" disabled>{{ button_journal_clear }}</button>
+            </div>
+          {% endif %}
         </section>
         <section role="tabpanel" id="quick_order-settings_history" aria-labelledby="quick_order-tab-settings_history" tabindex="0" hidden
                  data-settings-history data-url="{{ settings_history_url }}" data-kind="quick_order" data-id="{{ store_id }}" data-labels="{{ quick_order_history_labels|escape('html_attr') }}"></section>
