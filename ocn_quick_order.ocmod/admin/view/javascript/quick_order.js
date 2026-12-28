@@ -238,6 +238,59 @@
     stats.hidden = false
   }
 
+  const orderDialog = journal.querySelector('[data-order-dialog]')
+  let orderRequest
+  if (orderDialog) {
+    for (const close of orderDialog.querySelectorAll('[data-order-close]')) {
+      close.addEventListener('click', () => orderDialog.close())
+    }
+    orderDialog.addEventListener('close', () => {
+      if (orderDialog.open) return
+      orderRequest?.abort()
+      orderRequest = null
+      for (const field of orderDialog.querySelectorAll('dd')) field.textContent = ''
+      orderDialog.querySelector('a').removeAttribute('href')
+    })
+  }
+
+  async function viewOrder(row, url) {
+    if (orderDialog.open) return
+    orderRequest?.abort()
+    const request = orderRequest = new AbortController()
+    const status = orderDialog.querySelector('[role=status]')
+    const details = orderDialog.querySelector('dl')
+    orderDialog.querySelector('h2 span').textContent = '#' + row.order_id
+    orderDialog.querySelector('a').href = url
+    details.hidden = true
+    status.textContent = labels.loading
+    status.hidden = false
+    orderDialog.showModal()
+    orderDialog.scrollTop = 0
+    const timeout = setTimeout(() => request.abort(), 15000)
+    try {
+      const response = await fetch(labels.orderPreview, {
+        method: 'POST', mode: 'same-origin', redirect: 'error', signal: request.signal,
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        body: new URLSearchParams({ event: row.id })
+      })
+      if (!response.ok) throw new Error()
+      const data = await response.json()
+      if (orderRequest !== request || !orderDialog.open) return
+      if (!data.details) throw new Error()
+      for (const field of details.querySelectorAll('dd')) {
+        const value = data.details[field.dataset.field]
+        field.textContent = value || ''
+        field.hidden = field.previousElementSibling.hidden = !value
+      }
+      details.hidden = false
+      status.hidden = true
+    } catch {
+      if (orderRequest === request) status.textContent = orderDialog.dataset.error
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
   function appendJournalRow(row) {
     const tr = rows.insertRow()
     tr.insertCell().textContent = row.id
@@ -253,19 +306,50 @@
         link.target = '_blank'
         link.rel = 'noopener noreferrer'
         link.textContent = order.textContent
+        link.title = labels.openOrder
+        link.setAttribute('aria-label', link.textContent + ' · ' + labels.openOrder)
+        const icon = document.createElement('i')
+        icon.className = 'fa-solid fa-arrow-up-right-from-square ms-1'
+        icon.setAttribute('aria-hidden', 'true')
+        link.append(icon)
         order.replaceChildren(link)
+        if (orderDialog) {
+          const view = document.createElement('button')
+          view.type = 'button'
+          view.className = 'btn btn-sm btn-outline-primary ms-2'
+          view.title = labels.view
+          view.setAttribute('aria-label', labels.view + ' #' + row.order_id)
+          view.setAttribute('aria-haspopup', 'dialog')
+          const eye = document.createElement('i')
+          eye.className = 'fa-solid fa-eye'
+          eye.setAttribute('aria-hidden', 'true')
+          view.append(eye)
+          view.addEventListener('click', () => viewOrder(row, url.href))
+          order.append(view)
+        }
       }
     }
     tr.insertCell().textContent = row.result
     const mail = tr.insertCell()
     mail.textContent = row.mail
+    if (labels.resend && row.order_url && row.manual && !row.resend) {
+      const setup = document.createElement('button')
+      setup.type = 'button'
+      setup.className = 'btn btn-sm btn-outline-primary ms-2'
+      setup.textContent = labels.setup
+      setup.addEventListener('click', () => {
+        document.getElementById('quick_order-tab-manager').click()
+        managerStatus.focus()
+      })
+      mail.append(setup)
+    }
     if (labels.resend && ['customer', 'manager'].includes(row.resend)) {
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'btn btn-sm btn-outline-primary ms-2'
-      button.textContent = labels.repeat
-      const prompt = labels[row.resend].replace('%s', row.order_id)
-      button.setAttribute('aria-label', labels.repeat + ' · ' + prompt)
+      button.textContent = row.manual ? labels.send : labels.repeat
+      const prompt = (row.manual ? labels.sendConfirm : labels[row.resend]).replace('%s', row.order_id)
+      button.setAttribute('aria-label', button.textContent + ' · ' + prompt)
       button.addEventListener('click', async () => {
         if (clearing || saving) return
         if (saved !== snapshot()) return notify(labels.first, 'danger')

@@ -95,6 +95,40 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	/** Resolve recipients and order data server-side. The caller supplies only the original event. */
+	// Resolve the order from the selected store and journal entry, never from a posted order ID.
+	public function orderPreview(int $store, int $event): array {
+		$language = (int)$this->config->get('config_language_id');
+		$prefix = DB_PREFIX;
+		$order = $this->db->query("SELECT o.order_id,o.date_added,o.firstname,o.lastname,o.email,o.telephone,o.comment,
+			o.currency_code,o.currency_value,o.total,s.name AS status
+			FROM {$prefix}ocn_quick_order_journal j
+			JOIN {$prefix}order o ON o.order_id=j.order_id AND o.store_id=j.store_id
+			LEFT JOIN {$prefix}order_status s ON s.order_status_id=o.order_status_id AND s.language_id=$language
+			WHERE j.id=$event AND j.store_id=$store LIMIT 1")->row;
+		if (!$order) return [];
+
+		$id = (int)$order['order_id'];
+		$items = [];
+		foreach ($this->db->query("SELECT order_product_id,name,quantity FROM {$prefix}order_product WHERE order_id=$id ORDER BY order_product_id")->rows as $item) {
+			$items[$item['order_product_id']] = $item['name'] . ' × ' . $item['quantity'];
+		}
+		foreach ($this->db->query("SELECT order_product_id,name,value FROM {$prefix}order_option WHERE order_id=$id ORDER BY order_option_id")->rows as $option) {
+			$key = $option['order_product_id'];
+			if (isset($items[$key])) $items[$key] .= "\n  " . $option['name'] . ' — ' . $option['value'];
+		}
+		$details = [
+			'status' => $order['status'] ?? '',
+			'date' => $order['date_added'],
+			'buyer' => trim($order['firstname'] . ' ' . $order['lastname']),
+			'phone' => $order['telephone'],
+			'email' => $order['email'],
+			'items' => implode("\n", $items),
+			'total' => $this->currency->format((float)$order['total'], $order['currency_code'], (float)$order['currency_value']),
+			'comment' => $order['comment']
+		];
+		return array_map(static fn($value) => html_entity_decode((string)$value, ENT_QUOTES, 'UTF-8'), $details);
+	}
+
 	public function resend(int $store, int $event): string {
 		$table = DB_PREFIX . 'ocn_quick_order_journal';
 		$lock = hash('sha256', DB_DATABASE . ':' . DB_PREFIX . ":quick_order_mail:$store:$event");
@@ -104,7 +138,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				FROM $table j JOIN " . DB_PREFIX . "order o ON o.order_id=j.order_id AND o.store_id=j.store_id
 				JOIN " . DB_PREFIX . "ocn_quick_order r ON r.order_id=o.order_id AND r.store_id=j.store_id AND r.product_id=j.product_id
 				WHERE j.id=$event AND j.store_id=$store AND j.result IN ('created','customer')
-				AND j.mail IN ('sent','failed','partial') AND o.order_status_id>0 LIMIT 1")->row;
+				AND (j.mail IN ('sent','failed','partial') OR (j.result='created' AND j.mail='disabled')) AND o.order_status_id>0 LIMIT 1")->row;
 			if (!$row) return 'unavailable';
 
 			$this->load->model('setting/setting');

@@ -167,6 +167,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		}
 		$data['quick_order_history_labels'] = json_encode($labels, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 		$data['customer_status'] = !empty($settings['module_quick_order_customer_status']);
+		$data['order_preview_url'] = $this->user->hasPermission('access', 'sale/order')
+			? $this->url->link(self::ROUTE . '.orderPreview', $query, true) : '';
 		$data['resend_url'] = $this->user->hasPermission('modify', self::ROUTE) && $this->user->hasPermission('access', 'sale/order')
 			? $this->url->link(self::ROUTE . '.resend', $query, true) : '';
 		$data['manager_status'] = !empty($settings['module_quick_order_manager_status']);
@@ -211,6 +213,25 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 
 	public function journal(): void {
 		$this->journalRequest(false);
+	}
+
+	public function orderPreview(): void {
+		if (!$this->allowed(true, false)) return;
+		$json = ['error' => $this->language->get('error_order_preview')];
+		try {
+			$store = $this->storeId();
+			$event = $this->request->post['event'] ?? '';
+			if ($this->user->hasPermission('access', 'sale/order') && $store >= 0 && isset($this->request->get['store_id'])
+				&& is_string($event) && preg_match('/^[1-9]\\d{0,9}$/D', $event) && (int)$event <= 4294967295) {
+				$this->load->model('extension/ocn_quick_order/quick_order');
+				$details = $this->model_extension_ocn_quick_order_quick_order->orderPreview($store, (int)$event);
+				if ($details) $json = ['details' => $details];
+			}
+		} catch (\Throwable $e) {
+			// Never include the query or customer data in an error response.
+			$this->log->write('Quick order preview failed: ' . $e::class);
+		}
+		$this->response->setOutput(json_encode($json, JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
 	public function resend(): void {
@@ -264,9 +285,10 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				$labels = $this->journalResults();
 				foreach ($json['rows'] as &$row) {
 					$target = match ($row['result']) { 'created' => 'manager', 'customer' => 'customer', default => '' };
+					$row['manual'] = $target === 'manager' && $row['mail'] === 'disabled';
 					$row['resend'] = $target && $row['order_id'] && $this->user->hasPermission('modify', self::ROUTE)
 						&& !empty($settings['module_quick_order_status']) && !empty($settings['module_quick_order_' . $target . '_status'])
-						&& in_array($row['mail'], ['sent','partial','failed'], true) ? $target : '';
+						&& ($row['manual'] || in_array($row['mail'], ['sent','partial','failed'], true)) ? $target : '';
 					$row['result'] = $labels[$row['result']] ?? $labels['error'];
 					$mail = in_array($row['mail'], Journal::MAIL, true) ? $row['mail'] : 'none';
 					$row['mail'] = $this->language->get('text_attempt_mail_' . $mail);

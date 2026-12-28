@@ -200,6 +200,9 @@ namespace {
 	require "$package/admin/model/quick_order.php";
 	$editor = new class($r) extends \Opencart\Admin\Model\Extension\OcnQuickOrder\QuickOrder {
 		public array $attempts = [];
+		public function orderPreview(int $store, int $event): array {
+			return $store === 0 && $event === 9 ? ['items' => 'Demo × 2'] : [];
+		}
 		public function resend(int $store, int $event): string {
 			$this->attempts[] = [$store, $event];
 			return count($this->attempts) === 1 ? 'sent' : 'busy';
@@ -252,11 +255,23 @@ namespace {
 		$controller->resend();
 		return $admin->result;
 	};
+	$inspect = static function ($event) use ($admin, $controller) {
+		$admin->post = ['event' => $event, 'order_id' => '123'];
+		$admin->result = [];
+		$controller->orderPreview();
+		return $admin->result;
+	};
 	$admin->orders = false;
+	verify(isset($inspect('9')['error']), 'order preview requires sale/order access');
 	verify(isset($resend()['error']), 'resend requires access to orders');
 	$admin->orders = true;
 	$admin->modify = false;
 	verify(isset($resend()['error']), 'resend requires modify permission');
+	verify($inspect('9') === ['details' => ['items' => 'Demo × 2']], 'read-only preview by event');
+	verify(isset($inspect('10')['error'], $inspect(['9'])['error'], $inspect('4294967296')['error']), 'missing or invalid preview event');
+	unset($admin->get['store_id']);
+	verify(isset($inspect('9')['error']), 'preview requires explicit store');
+	$admin->get['store_id'] = '0';
 	$admin->modify = true;
 	verify(isset($resend('9','0')['error'], $resend('0')['error'], $resend(['9'])['error']) && !$editor->attempts, 'reject unconfirmed or invalid events');
 	verify(isset($resend()['success']) && $editor->attempts === [[0,9]], 'resend by store and event only');

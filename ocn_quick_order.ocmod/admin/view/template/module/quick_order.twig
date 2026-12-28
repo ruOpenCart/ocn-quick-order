@@ -274,6 +274,8 @@
           </div>
         </section>
         <section role="tabpanel" id="quick_order-journal" aria-labelledby="quick_order-tab-journal" hidden
+                 data-order-preview="{{ order_preview_url|e }}" data-view="{{ button_view_order|e }}" data-open-order="{{ button_open_order|e }}"
+                 data-send="{{ button_send_manager|e }}" data-setup="{{ button_setup_manager|e }}" data-send-confirm="{{ confirm_send_manager|e }}"
                  data-resend="{{ resend_url|e }}" data-repeat="{{ button_resend|e }}" data-first="{{ error_resend_save|e }}"
                  data-customer="{{ confirm_resend_customer|e }}" data-manager="{{ confirm_resend_manager|e }}" data-unknown="{{ error_resend_unknown|e }}"
                  data-loading="{{ text_journal_loading|e }}" data-failed="{{ error_journal_request|e }}" data-empty="{{ text_journal_empty|e }}"
@@ -320,6 +322,24 @@
               <div data-reason-list></div>
             </details>
           </section>
+          {% if order_preview_url %}
+            <dialog class="qo-order-preview" aria-labelledby="qo-order-title" data-order-dialog data-error="{{ error_order_preview|e }}">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                <h2 id="qo-order-title" class="h5 mb-0">{{ column_journal_order }} <span></span></h2>
+                <button type="button" class="btn btn-light" data-order-close aria-label="{{ button_order_close|e }}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+              </div>
+              <p role="status"></p>
+              <dl hidden>
+                {% for key in ['status', 'date', 'buyer', 'phone', 'email', 'items', 'total', 'comment'] %}
+                  <dt>{{ attribute(_context, 'preview_order_' ~ key) }}</dt><dd data-field="{{ key }}"></dd>
+                {% endfor %}
+              </dl>
+              <div class="d-flex justify-content-end gap-2 flex-wrap">
+                <button type="button" class="btn btn-light" data-order-close>{{ button_order_close }}</button>
+                <a class="btn btn-primary" target="_blank" rel="noopener noreferrer">{{ button_open_order }} <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+              </div>
+            </dialog>
+          {% endif %}
           <div role="status" tabindex="-1" data-journal-status></div>
           <div class="table-responsive" role="region" aria-label="{{ tab_journal|e }}" tabindex="0" hidden>
             <table class="table table-hover align-middle mb-0">
