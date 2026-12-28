@@ -16,6 +16,25 @@ use Throwable;
 class QuickOrder extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_quick_order/module/quick_order';
 
+	public function form(): void {
+		$this->load->language(self::ROUTE);
+		try {
+			$id = $this->request->post['product_id'] ?? '';
+			if (!is_string($id) || !ctype_digit($id)) throw new DomainException('checkout');
+			$this->load->model(self::ROUTE);
+			$form = $this->model_extension_ocn_quick_order_module_quick_order->form((int)$id, true);
+			$params = ['language' => $form['appearance_locale']];
+			$form['quote'] = $this->url->link(self::ROUTE . '.quote', $params);
+			$form['submit'] = $this->url->link(self::ROUTE . '.submit', $params);
+			$form['policy'] = $this->url->link('information/information', $params + ['information_id' => $form['information_id']]);
+			$json = ['html' => $this->load->view(self::ROUTE, $form + $this->language->all())];
+		} catch (DomainException $error) {
+			$key = in_array($error->getMessage(), ['unsupported', 'unavailable'], true) ? $error->getMessage() : 'checkout';
+			$json = ['error' => $this->language->get('error_' . $key)];
+		}
+		$this->respond($json);
+	}
+
 	public function quote(): void {
 		$this->handle(false);
 	}
@@ -46,6 +65,10 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$json = ['error' => ['warning' => $this->language->get('error_warning')]];
 			if ($submit) $json['retryable'] = true;
 		}
+		$this->respond($json);
+	}
+
+	private function respond(array $json): void {
 		$this->response->addHeader('Content-Type: application/json; charset=utf-8');
 		$this->response->addHeader('Cache-Control: private, no-store');
 		$this->response->setOutput(json_encode($json, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));

@@ -1,4 +1,6 @@
-<button type="button" id="ocn-quick-order-open" class="btn {{ appearance.style == 'outline' ? 'btn-outline-primary' : 'btn-primary' }} btn-lg ocn-quick-order-open" data-qo-style="{{ appearance.style|e }}" data-qo-corners="{{ appearance.corners|e }}" aria-haspopup="dialog" aria-controls="ocn-quick-order-dialog" disabled>
+{% if listing %}<template id="ocn-quick-order-list" data-url="{{ listing }}" data-failure="{{ error_warning|e }}">{% endif %}
+<button type="button" {% if not listing %}id="ocn-quick-order-open"{% endif %} class="btn {{ appearance.style == 'outline' ? 'btn-outline-primary' : 'btn-primary' }} btn-lg ocn-quick-order-open" data-qo-style="{{ appearance.style|e }}" data-qo-corners="{{ appearance.corners|e }}" aria-haspopup="dialog" {% if not listing %}aria-controls="ocn-quick-order-dialog" disabled{% endif %}>
   {% if appearance.icon != 'none' %}<i class="fa-solid fa-{{ appearance.icon|e }}" aria-hidden="true"></i>{% endif %}
   <span>{{ appearance.button[appearance_locale]|default(button_quick_order)|e }}</span>
 </button>
+{% if listing %}</template>{% endif %}

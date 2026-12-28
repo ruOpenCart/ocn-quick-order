@@ -7,7 +7,27 @@
         data-quote="{{ quote }}" data-token="{{ token|e }}" data-product="{{ product_id }}"
         data-failure="{{ error_warning|e }}" data-loading="{{ text_loading|e }}">
     <div class="ocn-quick-order-product">
-      <strong data-qo-product></strong>
+      <strong data-qo-product>{{ listing_name|e }}</strong>
+      {% for group in choices %}
+        {% set key = group.product_option_id %}
+        <fieldset class="mt-2" data-qo-choice>
+          <legend class="fs-6 mb-1" id="qo-group-{{ key }}">{{ group.name|e }}{% if group.required %} *{% else %} ({{ text_optional|e }}){% endif %}</legend>
+          {% if group.type in ['radio', 'checkbox'] %}
+            {% for id, label in group.choices %}
+              <label class="form-check"><input class="form-check-input" type="{{ group.type }}" name="option[{{ key }}]{% if group.type == 'checkbox' %}[]{% endif %}" value="{{ id }}"/> {{ label|e }}</label>
+            {% endfor %}
+          {% elseif group.type == 'select' %}
+            <select class="form-select" name="option[{{ key }}]" aria-labelledby="qo-group-{{ key }}"{% if group.required %} required{% endif %}>
+              <option value="">—</option>
+              {% for id, label in group.choices %}<option value="{{ id }}">{{ label|e }}</option>{% endfor %}
+            </select>
+          {% elseif group.type == 'textarea' %}
+            <textarea class="form-control" name="option[{{ key }}]" aria-labelledby="qo-group-{{ key }}" maxlength="500"{% if group.required %} required{% endif %}></textarea>
+          {% else %}
+            <input class="form-control" type="{{ group.type == 'datetime' ? 'datetime-local' : group.type }}" name="option[{{ key }}]" aria-labelledby="qo-group-{{ key }}"{% if group.required %} required{% endif %}/>
+          {% endif %}
+        </fieldset>
+      {% endfor %}
       <dl data-qo-options hidden></dl>
       <button type="button" class="btn btn-link ocn-quick-order-edit" data-qo-edit hidden><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{ button_options }}</button>
       <div class="ocn-quick-order-totals">

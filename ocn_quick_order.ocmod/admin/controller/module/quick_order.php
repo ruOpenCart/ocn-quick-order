@@ -23,6 +23,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	private const SETUP = ['legacy_kinds' => [self::HISTORY_KIND]];
 	// Install and editor setup share this list so existing stores acquire new events after a file update.
 	private const EVENTS = [
+		'ocn_quick_order_lists' => ['catalog/controller/common/header/after', 'extension/ocn_quick_order/event/button.listing'],
 		'ocn_quick_order_assets' => ['catalog/controller/product/product/before', 'extension/ocn_quick_order/event/button.assets'],
 		'ocn_quick_order_product' => ['catalog/view/product/product/after', 'extension/ocn_quick_order/event/button.inject'],
 		'ocn_quick_order_badge' => ['admin/view/sale/order_list/before', 'extension/ocn_quick_order/event/order.badge'],

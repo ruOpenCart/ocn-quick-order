@@ -108,20 +108,34 @@ html:has(.ocn-quick-order-dialog[open]) { overflow: hidden; }
   border-radius: var(--qo-radius);
 }
 /* AI Simple styles the original outline inside #container. Override only explicit fills. */
-#ocn-quick-order-open[data-qo-style="solid"] {
+:is(#ocn-quick-order-open, [data-qo-list-open])[data-qo-style="solid"] {
   --qo-fill: var(--ocn-blue, var(--bs-primary, #0d6efd));
   --qo-hover: var(--ocn-accent-hover, var(--bs-btn-hover-bg, #0b5ed7));
   --qo-on-fill: var(--ocn-on-accent, var(--bs-btn-color, #fff));
 }
 :is(.ocn-quick-order-open, .ocn-quick-order-dialog)[data-qo-style="teal"] { --qo-fill: #06685e; --qo-hover: #034d45; }
 :is(.ocn-quick-order-open, .ocn-quick-order-dialog)[data-qo-style="navy"] { --qo-fill: #244578; --qo-hover: #172f55; }
-:is(#container, body) #ocn-quick-order-open:is([data-qo-style="solid"], [data-qo-style="teal"], [data-qo-style="navy"]),
+:is(#container, body) :is(#ocn-quick-order-open, [data-qo-list-open]):is([data-qo-style="solid"], [data-qo-style="teal"], [data-qo-style="navy"]),
 #ocn-quick-order-dialog:is([data-qo-style="teal"], [data-qo-style="navy"]) #button-qo-submit {
   background: var(--qo-fill);
   border-color: var(--qo-fill);
   color: var(--qo-on-fill, #fff);
 }
-:is(#container, body) #ocn-quick-order-open:is([data-qo-style="solid"], [data-qo-style="teal"], [data-qo-style="navy"]):hover,
+:is(#container, body) :is(#ocn-quick-order-open, [data-qo-list-open]):is([data-qo-style="solid"], [data-qo-style="teal"], [data-qo-style="navy"]):hover,
 #ocn-quick-order-dialog:is([data-qo-style="teal"], [data-qo-style="navy"]) #button-qo-submit:hover {
   background: var(--qo-hover);
 }
+
+[data-qo-list-open] { font-size: 1rem; overflow-wrap: anywhere; }
+.ocn-quick-order-dialog [data-qo-choice] { min-width: 0; text-align: start; }
+.ocn-quick-order-dialog [data-qo-choice] legend { float: none; font-size: 1rem; margin-bottom: .3rem; }
+.ocn-quick-order-dialog [data-qo-choice] select {
+  width: 100%;
+  min-height: 44px;
+  padding-inline-start: .75rem;
+  border: 1px solid var(--qo-edge);
+  border-radius: var(--qo-radius, .5rem);
+  background-color: var(--ocn-surface, var(--bs-body-bg, #fff));
+  color: var(--qo-ink);
+}
+.ocn-quick-order-dialog [data-qo-choice] label { display: block; padding-block: .4rem; }

@@ -21,11 +21,11 @@
     }
   }
 
-  function init() {
-    const form = document.getElementById('ocn-quick-order-form')
-    const purchase = document.getElementById('form-product')
+  function init(listForm) {
+    const form = listForm || document.getElementById('ocn-quick-order-form')
+    const purchase = listForm || document.getElementById('form-product')
     const open = document.getElementById('ocn-quick-order-open')
-    if (!form || !purchase || !open || form.dataset.ready) return
+    if (!form || !purchase || (!listForm && !open) || form.dataset.ready) return
     form.dataset.ready = '1'
 
     const dialog = form.closest('dialog')
@@ -95,7 +95,11 @@
       }
       warning.hidden = !notice && !!first
       warning.textContent = notice || form.dataset.failure
-      if (error?.option && !edit.hidden) {
+      if (listForm && error?.option) {
+        optionId = id
+        // Keep focus in the control while the buyer types.
+        if (!form.contains(document.activeElement)) reveal(choice() || warning)
+      } else if (error?.option && !edit.hidden) {
         optionId = id
         edit.setAttribute('aria-describedby', 'qo-warning')
         reveal(edit)
@@ -197,10 +201,10 @@
     }
 
     // The product form is checked by the browser first: required fields of the product page stop the dialog.
-    open.addEventListener('click', event => {
-      event.preventDefault()
+    function show(event) {
+      event?.preventDefault()
       if (dialog.open || saving) return
-      if (!pending && changed.hidden && success.hidden && !purchase.checkValidity()) {
+      if (!listForm && !pending && changed.hidden && success.hidden && !purchase.checkValidity()) {
         purchase.reportValidity()
         return
       }
@@ -213,11 +217,20 @@
       // Limits for a previous option must not prevent checking a different selection.
       quantity.max = productMax
       quantity.value = sourceQty ? sourceQty.value : quantity.min
-      edit.hidden = !choice()
-      node('product').textContent = document.querySelector('#product-info h1')?.textContent.trim() || ''
+      edit.hidden = !!listForm || !choice()
+      if (!listForm) node('product').textContent = document.querySelector('#product-info h1')?.textContent.trim() || ''
       showOptions([])
       quote()
-    })
+    }
+
+    if (listForm) {
+      form.addEventListener('input', event => {
+        if (!event.target.closest('[data-qo-choice]')) return
+        quantity.max = productMax
+        showOptions([])
+        quote(200)
+      })
+    } else open.addEventListener('click', show)
 
     edit.addEventListener('click', () => {
       if (sourceQty && quantity.validity.valid) {
@@ -337,6 +350,7 @@
         errors(json.error, json.option_id)
       }
     }
+    if (listForm) return { show, retain: () => !!pending || !success.hidden }
     open.disabled = false
   }
 
@@ -366,12 +380,81 @@
     }
   }
 
+  function lists(template) {
+    const retained = new Map()
+    let loading = false
+
+    async function launch(button, id) {
+      if (loading || document.querySelector('.ocn-quick-order-dialog')) return
+      let entry = retained.get(id)
+      const notice = button.nextElementSibling
+      notice.hidden = true
+      if (!entry) {
+        loading = true
+        button.setAttribute('aria-busy', 'true')
+        const body = new FormData()
+        body.set('product_id', id)
+        const result = await request(template.dataset.url, body)
+        loading = false
+        button.removeAttribute('aria-busy')
+        if (!button.isConnected) return
+        const fragment = document.createElement('template')
+        fragment.innerHTML = result?.html || ''
+        const dialog = fragment.content.querySelector('dialog')
+        const form = dialog?.querySelector('#ocn-quick-order-form')
+        if (form?.dataset.product !== id) {
+          notice.textContent = result?.error || template.dataset.failure
+          notice.hidden = false
+          return
+        }
+        entry = { dialog, ...init(form) }
+      }
+      const { dialog, show, retain } = entry
+      document.body.append(dialog)
+      dialog.addEventListener('close', () => {
+        dialog.remove()
+        if (retain()) retained.set(id, entry)
+        button.focus({ preventScroll: true })
+      }, { once: true })
+      show()
+    }
+
+    function decorate(root) {
+      for (const input of root.querySelectorAll('.product-thumb form input[name="product_id"], .ocn-product-card form input[name="product_id"], form:is([id^="form-product-"], [id^="form-wish-"]) input[name="product_id"]')) {
+        const form = input.form
+        if (!form || form.dataset.qoBound || !/^[1-9]\d*$/.test(input.value)) continue
+        const button = template.content.querySelector('button').cloneNode(true)
+        const notice = document.createElement('div')
+        notice.hidden = true
+        notice.setAttribute('role', 'alert')
+        const heading = form.closest('.product-thumb, .ocn-product-card')?.querySelector('h4 a, h3 a')
+        const title = (heading || form.closest('td')?.querySelector('a[href]'))?.textContent.trim()
+        if (title) button.setAttribute('aria-label', button.textContent.trim() + ' — ' + title)
+        button.dataset.qoListOpen = input.value
+        button.addEventListener('click', () => launch(button, input.value))
+        // Stock OpenCart reserves the bottom of the tile for an absolute cart bar.
+        const description = form.closest('.product-thumb')?.querySelector('.description')
+        if (description) description.append(button, notice)
+        else form.after(button, notice)
+        form.dataset.qoBound = '1'
+      }
+    }
+    decorate(document)
+    new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) if (node.nodeType === 1) decorate(node)
+      }
+    }).observe(document.body, { childList: true, subtree: true })
+  }
+
   // A theme may replace the page content without a reload: bind each new form once.
   function watch() {
-    init()
+    const template = document.getElementById('ocn-quick-order-list')
+    if (template?.content) lists(template)
+    else init()
     globalThis.visualViewport?.addEventListener('resize', fitKeyboard)
     globalThis.visualViewport?.addEventListener('scroll', fitKeyboard)
-    new MutationObserver(() => init()).observe(document.body, { childList: true, subtree: true })
+    if (!template?.content) new MutationObserver(() => init()).observe(document.body, { childList: true, subtree: true })
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch)

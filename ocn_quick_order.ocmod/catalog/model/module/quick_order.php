@@ -24,8 +24,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			? (int)$this->config->get('other_privacy_consent_information_id') : 0;
 	}
 
-	private function context(int $id): array {
-		if ($id < 1 || !$this->config->get('module_quick_order_status')
+	public function storefront(): array {
+		if (!$this->config->get('module_quick_order_status')
 			|| (!$this->customer->isLogged() && (!$this->config->get('config_checkout_guest') || $this->config->get('config_customer_price')))) {
 			throw new DomainException('checkout');
 		}
@@ -79,6 +79,18 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 		if (!isset($totals['sub_total'], $totals['total'])) throw new DomainException('checkout');
 
+		$fields = Fields::read($settings);
+		if ($fields === null) throw new DomainException('checkout');
+		$fields = array_filter($fields, static fn($field) => $field['enabled']);
+		$schedule = Schedule::read($settings);
+		if (!$schedule) throw new DomainException('checkout');
+		if (!isset($fields['callback_time']) || !$schedule['enabled']) $schedule = null;
+		return compact('schedule', 'store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'fields', 'settings', 'protection');
+	}
+
+	private function context(int $id): array {
+		if ($id < 1) throw new DomainException('checkout');
+		$context = $this->storefront();
 		$this->load->model('catalog/product');
 		$product = $this->model_catalog_product->getProduct($id);
 		if (!$product) throw new DomainException('quantity');
@@ -99,13 +111,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				throw new DomainException('unsupported');
 			}
 		}
-		$fields = Fields::read($settings);
-		if ($fields === null) throw new DomainException('checkout');
-		$fields = array_filter($fields, static fn($field) => $field['enabled']);
-		$schedule = Schedule::read($settings);
-		if (!$schedule) throw new DomainException('checkout');
-		if (!isset($fields['callback_time']) || !$schedule['enabled']) $schedule = null;
-		return compact('schedule', 'store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'product', 'groups', 'fields', 'settings', 'protection');
+		return $context + compact('product', 'groups');
 	}
 
 	private function sign(array $fields): string {
@@ -129,7 +135,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		return [1 + hexdec(substr($seed, 0, 4)) % 20, 1 + hexdec(substr($seed, 4, 4)) % 20];
 	}
 
-	public function form(int $id): array {
+	public function form(int $id, bool $listing = false): array {
 		$context = $this->context($id);
 		[, , $maximum] = $this->options($context, [], max(1, (int)$context['product']['minimum']), true);
 		$nonce = time() . '-' . bin2hex(random_bytes(16));
@@ -150,6 +156,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$token = $nonce . '.' . $this->formMac($id, $nonce, $context);
 		return [
 			'product_id' => $id,
+			'listing_name' => $listing ? html_entity_decode($context['product']['name'], ENT_QUOTES, 'UTF-8') : '',
+			'choices' => $listing ? $this->choices($context) : [],
 			'captcha' => $context['protection']['captcha'] ? implode(' + ', $this->challenge($nonce)) : '',
 			'token' => $token . '.' . $this->sign([$token, $id, $context['store'], $this->customer->getId()]),
 			'minimum' => max(1, (int)$context['product']['minimum']),
@@ -160,6 +168,27 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'appearance_locale' => $context['code'],
 			'fields' => $fields
 		];
+	}
+
+	private function locked(array $product, int $key): bool {
+		return isset($product['override']['variant'][$key])
+			|| (!empty($product['override'][$key]) && !empty($product['variant'][$key]));
+	}
+
+	private function choices(array $context): array {
+		$groups = [];
+		$minimum = max(1, (int)$context['product']['minimum']);
+		foreach ($context['groups'] as $group) {
+			if ($this->locked($context['product'], (int)$group['product_option_id'])) continue;
+			$group['name'] = html_entity_decode($group['name'], ENT_QUOTES, 'UTF-8');
+			$values = [];
+			foreach ($group['product_option_value'] ?? [] as $value) {
+				if ($value['subtract'] && $value['quantity'] < $minimum) continue;
+				$values[(int)$value['product_option_value_id']] = html_entity_decode($value['name'], ENT_QUOTES, 'UTF-8');
+			}
+			$groups[] = ['choices' => $values] + $group;
+		}
+		return $groups;
 	}
 
 	private function optionInput(array $group, mixed $choice): string {
@@ -200,8 +229,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		foreach ($context['groups'] as $group) {
 			$key = (int)$group['product_option_id'];
 			$type = $group['type'];
-			$locked = isset($product['override']['variant'][$key])
-				|| (!empty($product['override'][$key]) && !empty($product['variant'][$key]));
+			$locked = $this->locked($product, $key);
 			$choice = $locked ? ($product['variant'][$key] ?? '') : ($input[$key] ?? '');
 			unset($input[$key]);
 			$base = ['product_option_id' => $key, 'name' => $group['name'], 'type' => $type];

@@ -2,6 +2,7 @@
 namespace Opencart\Catalog\Controller\Extension\OcnQuickOrder\Event;
 
 use DomainException;
+use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 
 /**
  * Class Button
@@ -81,6 +82,30 @@ class Button extends \Opencart\System\Engine\Controller {
 		$block = $this->load->view(self::ROUTE . '_button', $text) . $this->load->view(self::ROUTE, $form + $text);
 		$end = $match[0][1] + strlen($match[0][0]);
 		$output = substr($output, 0, $end) . $block . substr($output, $end);
+	}
+
+	// One inert button template per page. Product data is requested only on click.
+	public function listing(string &$route, array &$args, mixed &$output): void {
+		if (!is_string($output) || !$this->config->get('module_quick_order_status')
+			|| ($this->request->get['route'] ?? '') === 'product/product'
+			|| !str_contains($output, '</head>') || str_contains($output, 'ocn-quick-order-list')) return;
+
+		$this->load->model(self::ROUTE);
+		try {
+			$context = $this->model_extension_ocn_quick_order_module_quick_order->storefront();
+		} catch (DomainException) {
+			return;
+		}
+
+		$this->load->language(self::ROUTE, 'ocn_quick_order');
+		$text = $this->language->all('ocn_quick_order');
+		$text['appearance'] = Appearance::read($context['settings']) ?? Appearance::read([]);
+		$text['appearance_locale'] = $context['code'];
+		$text['listing'] = $this->url->link(self::ROUTE . '.form', ['language' => $context['code']]);
+		$path = 'extension/ocn_quick_order/catalog/view/';
+		$assets = '<link rel="stylesheet" href="' . $path . 'stylesheet/quick_order.css?v=' . $this->revision('stylesheet/quick_order.css') . '">'
+			. '<script defer src="' . $path . 'javascript/quick_order.js?v=' . $this->revision('javascript/quick_order.js') . '"></script>';
+		$output = str_replace('</head>', $assets . $this->load->view(self::ROUTE . '_button', $text) . '</head>', $output);
 	}
 
 	private function revision(string $file): int {
