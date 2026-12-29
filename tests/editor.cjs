@@ -266,6 +266,60 @@ async function run() {
       }
     }
     assert.deepEqual(requests, Array(8).fill('/preview'), 'Only email previews are expected outside the journal')
+    // The channel is optional. Mock only the admin endpoints, never contact Telegram.
+    for (const lang of Object.keys(pages)) {
+      await page.goto('https://quick-order.invalid/' + lang + '/edit')
+      let phase = 'ready'
+      const calls = []
+      const channel = () => ({ telegram: { available: phase !== 'queued', pending: phase === 'queued',
+        status: 'Telegram · ' + phase, repeat: phase === 'accepted' } })
+      await page.route('**/journal', async route => {
+        const request = route.request()
+        const data = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData()
+        if (data.has('watch[]')) {
+          assert.deepEqual(data.getAll('watch[]'), ['8'])
+          phase = 'accepted'
+          return route.fulfill({ json: { updates: { 8: { order_id: 9, channels: channel() } } } })
+        }
+        return route.fulfill({ json: { page: 1, pages: 1, total: 1, days: 30, through: 8,
+          rows: [{id: 8, order_id: 9, product_id: 30, source: 'home', result: 'Created',
+            order_url: '/order', channels: channel(), notify_url: '/send', mail: 'Off', manual: true}] } })
+      })
+      await page.route('**/send', async route => {
+        const fields = Object.fromEntries(new URLSearchParams(route.request().postData()))
+        calls.push(fields)
+        if (fields.ack) {
+          phase = 'queued'
+          return route.fulfill({ json: { queued: true } })
+        }
+        return route.fulfill({ json: { store: 'Demo', chat: 'Staff', text: 'Order 9', operation: 'test' } })
+      })
+      await page.click('#quick_order-tab-journal')
+      const row = page.locator('[data-journal-rows] tr')
+      const source = await row.locator('td').nth(6).innerText()
+      const send = row.locator('.qo-journal-actions button')
+      page.once('dialog', dialog => dialog.dismiss())
+      const refreshed = page.waitForResponse(response => response.url().endsWith('/journal'))
+      await send.press('Enter')
+      await refreshed
+      await row.waitFor()
+      assert.equal(calls.length, 1)
+      page.once('dialog', async dialog => {
+        assert.match(dialog.message(), /Demo[\s\S]+Staff[\s\S]+Order 9/)
+        await dialog.accept()
+      })
+      await send.press('Enter')
+      await row.getByText('Telegram · queued').waitFor()
+      assert.equal(await send.count(), 0)
+      await row.getByText('Telegram · accepted').waitFor({timeout: 8000})
+      assert.equal(await row.locator('td').nth(6).innerText(), source)
+      const preview = { event: '8', channel: 'telegram' }
+      assert.deepEqual(calls, [preview, preview, {...preview, operation: 'test', ack: '1'}])
+      assert.deepEqual(errors, [])
+      await page.unroute('**/send')
+      await page.unroute('**/journal')
+      console.log('OK', lang, 'Telegram preview, cancel, confirm, status and source')
+    }
     await page.close()
   } finally {
     await browser.close()

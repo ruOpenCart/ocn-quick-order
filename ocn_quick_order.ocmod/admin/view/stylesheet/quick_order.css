@@ -275,3 +275,24 @@
   .qo-order-preview dl { display: block; }
   .qo-order-preview dd + dt { margin-top: .75rem; }
 }
+
+#quick_order-journal .qo-journal-icon {
+  display: inline-grid; place-items: center; flex: none; vertical-align: middle;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px;
+  color: var(--bs-secondary-color, #637387); background: transparent; cursor: pointer;
+}
+#quick_order-journal .qo-journal-icon:is(:hover, :focus-visible) {
+  background: rgba(30, 143, 212, .12); color: var(--bs-primary);
+}
+#quick_order-journal .qo-journal-icon:focus-visible { outline: 2px solid currentColor; }
+#quick_order-journal .qo-channel { display: flex; gap: 4px; align-items: baseline; min-height: 26px; }
+#quick_order-journal .qo-channel [role=status] { min-width: 185px; white-space: pre-line; line-height: 1.5; }
+#quick_order-journal .qo-channel:has(+ .qo-channel .qo-journal-icon):not(:has(.qo-journal-icon)),
+#quick_order-journal .qo-channel:has(.qo-journal-icon) + .qo-channel:not(:has(.qo-journal-icon)) { padding-inline-start: 32px; }
+#quick_order-journal .qo-journal-actions { width: 1%; white-space: nowrap; }
+#quick_order-journal .qo-journal-actions .btn { min-height: 32px; white-space: nowrap; }
+#quick_order-journal .qo-journal-actions details .btn { display: block; width: 100%; margin-top: 6px; }
+@media (pointer: coarse) {
+  #quick_order-journal .qo-journal-icon { width: 36px; height: 36px; }
+  #quick_order-journal .qo-journal-actions .btn { min-height: 40px; }
+}

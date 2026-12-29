@@ -268,6 +268,19 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->journalRequest(true);
 	}
 
+	private function notificationService(): ?object {
+		if (!$this->user->hasPermission('modify', self::ROUTE) || !$this->user->hasPermission('access', 'sale/order')
+			|| !$this->user->hasPermission('access', 'extension/ocn_notifications/module/ocn_notifications')) return null;
+		try {
+			$this->load->model('setting/extension');
+			if (!$this->model_setting_extension->getExtensionByCode('module', 'ocn_notifications')) return null;
+			$this->load->model('extension/ocn_notifications/dispatch');
+			return $this->model_extension_ocn_notifications_dispatch;
+		} catch (\Throwable) {
+			return null;
+		}
+	}
+
 	private function journalRequest(bool $clear): void {
 		if (!$this->allowed(true, $clear)) return;
 		try {
@@ -282,14 +295,40 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 					|| (int)$through > 4294967295) throw new \InvalidArgumentException();
 				$model->clearJournal($id, (int)$through);
 				$json = ['success' => true];
+			} elseif (isset($post['watch'])) {
+				$events = $post['watch'];
+				$service = $this->notificationService();
+				if (!$service || !is_array($events) || !$events || count($events) > 20) throw new \InvalidArgumentException();
+				$json = ['updates' => []];
+				foreach ($events as $event) {
+					if (!is_string($event) || !preg_match('/^[1-9]\d{0,9}$/D', $event) || (int)$event > 4294967295) {
+						throw new \InvalidArgumentException();
+					}
+					try {
+						$order = $model->notificationOrder($id, (int)$event);
+						$json['updates'][$event] = ['order_id' => $order, 'channels' => $service->channels($id, $order)];
+					} catch (\InvalidArgumentException) {
+						$json['updates'][$event] = null;
+					}
+				}
 			} else {
 				$json = $model->journal($id, $post, $this->user->hasPermission('access', 'sale/order'));
 				$this->load->model('setting/setting');
 				$settings = $this->model_setting_setting->getSetting('module_quick_order', $id);
 				$json['days'] = Journal::days($settings) ?? Journal::DAYS;
 				$labels = $this->journalResults();
+				$service = !empty($settings['module_quick_order_status']) ? $this->notificationService() : null;
 				foreach ($json['rows'] as &$row) {
 					$target = match ($row['result']) { 'created' => 'manager', 'customer' => 'customer', default => '' };
+					if ($service && $target === 'manager' && $row['order_id']) {
+						try {
+							$row['channels'] = $service->channels($id, (int)$row['order_id']);
+							$row['notify_url'] = $this->url->link('extension/ocn_notifications/send',
+								'user_token=' . $this->session->data['user_token'] . '&store_id=' . $id, true);
+						} catch (\Throwable) {
+							$service = null;
+						}
+					}
 					$row['manual'] = $target === 'manager' && $row['mail'] === 'disabled';
 					$row['resend'] = $target && $row['order_id'] && $this->user->hasPermission('modify', self::ROUTE)
 						&& !empty($settings['module_quick_order_status']) && !empty($settings['module_quick_order_' . $target . '_status'])

@@ -103,7 +103,22 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		return compact('rows', 'page', 'pages', 'total', 'through', 'statistics', 'sources', 'products');
 	}
 
-	/** Resolve recipients and order data server-side. The caller supplies only the original event. */
+	/** Only the original creation event may identify a manual notification target. */
+	public function notificationOrder(int $store, int $event): int {
+		$route = 'extension/ocn_quick_order/module/quick_order';
+		if (!$this->user->hasPermission('access', $route) || !$this->user->hasPermission('modify', $route)
+			|| !$this->user->hasPermission('access', 'sale/order')) throw new \InvalidArgumentException();
+		$this->load->model('setting/setting');
+		$settings = $this->model_setting_setting->getSetting('module_quick_order', $store);
+		if (empty($settings['module_quick_order_status'])) throw new \InvalidArgumentException();
+		$p = DB_PREFIX;
+		$row = $this->db->query("SELECT o.order_id FROM {$p}ocn_quick_order_journal j
+			JOIN {$p}order o ON o.order_id=j.order_id AND o.store_id=j.store_id
+			WHERE j.id=$event AND j.store_id=$store AND j.result='created'")->row;
+		if (!$row) throw new \InvalidArgumentException();
+		return (int)$row['order_id'];
+	}
+
 	// Only signed submissions count. Bound the product ranking in SQL, before paging events.
 	private function breakdown(string $sql, string $key): array {
 		$codes = implode("','", array_diff(Journal::RESULTS, Journal::NON_SUBMISSIONS));

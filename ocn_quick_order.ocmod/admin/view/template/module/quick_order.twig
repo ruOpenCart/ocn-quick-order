@@ -323,7 +323,9 @@
         <section role="tabpanel" id="quick_order-journal" aria-labelledby="quick_order-tab-journal" hidden
                  data-order-preview="{{ order_preview_url|e }}" data-view="{{ button_view_order|e }}" data-open-order="{{ button_open_order|e }}"
                  data-send="{{ button_send_manager|e }}" data-setup="{{ button_setup_manager|e }}" data-send-confirm="{{ confirm_send_manager|e }}"
-                 data-resend="{{ resend_url|e }}" data-repeat="{{ button_resend|e }}" data-first="{{ error_resend_save|e }}"
+                 data-email="{{ text_channel_email|e }}" data-email-repeat="{{ button_repeat_email|e }}" data-channel-unknown="{{ error_channel_unknown|e }}" data-channel="{{ button_channel|e }}" data-channel-repeat="{{ button_repeat_channel|e }}" data-channels="{{ button_channels|e }}"
+                 data-channel-setup="{{ button_channel_setup|e }}" data-channel-confirm="{{ text_channel_confirm|e }}" data-duplicate="{{ text_channel_repeat|e }}"
+                 data-queued="{{ text_channel_queue|e }}" data-channel-error="{{ error_channel|e }}" data-resend="{{ resend_url|e }}" data-repeat="{{ button_resend|e }}" data-first="{{ error_resend_save|e }}"
                  data-customer="{{ confirm_resend_customer|e }}" data-manager="{{ confirm_resend_manager|e }}" data-unknown="{{ error_resend_unknown|e }}"
                  data-loading="{{ text_journal_loading|e }}" data-failed="{{ error_journal_request|e }}" data-empty="{{ text_journal_empty|e }}"
                  data-summary="{{ text_journal_summary|e }}" data-cleared="{{ text_journal_cleared|e }}" data-range="{{ error_journal_range|e }}">
@@ -423,7 +425,7 @@
           <div class="table-responsive" role="region" aria-label="{{ tab_journal|e }}" tabindex="0" hidden>
             <table class="table table-hover align-middle mb-0">
               <thead><tr>
-                {% for key in ['id', 'date', 'product', 'order', 'result', 'mail', 'source'] %}
+                {% for key in ['id', 'date', 'product', 'order', 'result', 'mail', 'source', 'actions'] %}
                   <th scope="col">{{ _context['column_journal_' ~ key] }}</th>
                 {% endfor %}
               </tr></thead>

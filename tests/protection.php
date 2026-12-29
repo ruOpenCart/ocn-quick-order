@@ -19,7 +19,8 @@ $r->set('db', $db);
 $editor = new Editor($r);
 $meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);
 $schema = new Schema($db);
-$analytics = $meta;
+verify($schema->plan($meta['code'], '1.15.0', $meta) === [], '1.16 update keeps journal and source unchanged');
+$analytics = json_decode(file_get_contents(__DIR__ . '/schema-1.15.0.json'), true, 512, JSON_THROW_ON_ERROR);
 $meta = json_decode(file_get_contents(__DIR__ . '/schema-1.7.0.json'), true, 512, JSON_THROW_ON_ERROR);
 foreach ($meta['ocn_schema']['from'] as $from) {
 	$journalPlan = $schema->plan($meta['code'], $from, $meta);

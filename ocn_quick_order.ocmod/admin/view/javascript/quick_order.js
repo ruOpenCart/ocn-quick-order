@@ -23,7 +23,10 @@
       button.tabIndex = selected ? 0 : -1
       document.getElementById(button.getAttribute('aria-controls')).hidden = !selected
     }
-    if (!journal.hidden && !clearing) loadJournal()
+    if (journal.hidden) {
+      stopWatching()
+      clearQueued()
+    } else if (!clearing) loadJournal()
   }
 
   for (const tab of tabs) {
@@ -44,7 +47,12 @@
     })
   }
 
+  function clearQueued() {
+    if (message.dataset.queuedEvent) notify('', 'success')
+  }
+
   function notify(content, type) {
+    delete message.dataset.queuedEvent
     message.className = 'alert alert-' + type
     message.textContent = content
     message.hidden = !content
@@ -195,7 +203,96 @@
   let through = 0
   let page = 1
 
+  // Watch only the displayed events, independently of new orders and pagination.
+  const workerWarning = document.createElement('div')
+  workerWarning.className = 'alert alert-warning my-2'
+  workerWarning.hidden = true
+  workerWarning.setAttribute('role', 'status')
+  table.before(workerWarning)
+
+  function showWorkerWarning(warning) {
+    workerWarning.hidden = !warning
+    workerWarning.textContent = warning || ''
+  }
+
+  const watched = new Map()
+  let watchTimer
+  let watchRequest
+  let watchDelay = 2500
+
+  function stopWatching() {
+    clearTimeout(watchTimer)
+    watchRequest?.abort()
+    watchRequest = null
+  }
+
+  function scheduleWatch() {
+    clearTimeout(watchTimer)
+    if (watched.size && !journal.hidden && !document.hidden && !watchRequest) {
+      watchTimer = setTimeout(refreshChannels, watchDelay)
+    }
+  }
+
+  async function refreshChannels() {
+    if (journal.hidden || document.hidden || !watched.size || watchRequest) return
+    if (saving || clearing || pending) return scheduleWatch()
+    const controller = new AbortController()
+    watchRequest = controller
+    const timeout = setTimeout(() => controller.abort(), 12000)
+    try {
+      const body = new URLSearchParams()
+      for (const id of watched.keys()) body.append('watch[]', id)
+      const response = await fetch(filters.action, {
+        method: 'POST', body, signal: controller.signal, mode: 'same-origin', redirect: 'error',
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+      })
+      const result = await response.json()
+      if (watchRequest !== controller || saving || clearing) return
+      if (!response.ok || !result.updates) throw new Error()
+      for (const [id, { row, mail }] of watched) {
+        const update = result.updates[id]
+        if (!update || update.order_id !== row.order_id || !update.channels?.telegram) {
+          clearQueued()
+          return loadJournal(page)
+        }
+        const channel = update.channels.telegram
+        showWorkerWarning(channel.warning)
+        if (channel.pending) {
+          const status = mail.querySelector('[role="status"]')
+          if (channel.status !== row.channels.telegram.status) status.textContent = channel.status
+          row.channels = update.channels
+          continue
+        }
+        watched.delete(id)
+        if (message.dataset.queuedEvent === id) clearQueued()
+        row.channels = update.channels
+        renderNotifications(row, mail)
+      }
+      watchDelay = Math.min(15000, watchDelay + 1000)
+    } catch {
+      if (watchRequest === controller) {
+        clearQueued()
+        watchDelay = Math.min(30000, watchDelay * 2)
+      }
+    } finally {
+      clearTimeout(timeout)
+      if (watchRequest === controller) {
+        watchRequest = null
+        scheduleWatch()
+      }
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopWatching()
+    else if (!journal.hidden) refreshChannels()
+  })
+
   function resetJournal() {
+    stopWatching()
+    watched.clear()
+    showWorkerWarning('')
+    watchDelay = 2500
     pending?.abort()
     pending = null
     through = 0
@@ -346,7 +443,7 @@
         if (orderDialog) {
           const view = document.createElement('button')
           view.type = 'button'
-          view.className = 'btn btn-sm btn-outline-primary ms-2'
+          view.className = 'qo-journal-icon ms-1'
           view.title = labels.view
           view.setAttribute('aria-label', labels.view + ' #' + row.order_id)
           view.setAttribute('aria-haspopup', 'dialog')
@@ -361,23 +458,115 @@
     }
     tr.insertCell().textContent = row.result
     const mail = tr.insertCell()
-    mail.textContent = row.mail
     tr.insertCell().textContent = sourceLabel(row.source)
+    tr.insertCell().className = 'qo-journal-actions'
+    renderNotifications(row, mail)
+  }
+
+  function renderNotifications(row, mail) {
+    const action = mail.parentElement.querySelector('.qo-journal-actions')
+    action.replaceChildren()
+    mail.replaceChildren()
+    const email = document.createElement('div')
+    email.className = 'qo-channel'
+    email.textContent = row.channels?.telegram && !row.manual ? labels.email + ' · ' + row.mail : row.mail
+    mail.append(email)
+    function gear(control, title) {
+      control.className = 'qo-journal-icon'
+      control.title = title
+      control.setAttribute('aria-label', title)
+      const icon = document.createElement('i')
+      icon.className = 'fa-solid fa-gear'
+      icon.setAttribute('aria-hidden', 'true')
+      control.append(icon)
+    }
     if (labels.resend && row.order_url && row.manual && !row.resend) {
       const setup = document.createElement('button')
       setup.type = 'button'
-      setup.className = 'btn btn-sm btn-outline-primary ms-2'
-      setup.textContent = labels.setup
+      gear(setup, labels.setup)
       setup.addEventListener('click', () => {
         document.getElementById('quick_order-tab-manager').click()
         managerStatus.focus()
       })
-      mail.append(setup)
+      email.prepend(setup)
+    }
+    let choices = action
+    const telegram = row.channels?.telegram
+    if (telegram) {
+      const status = document.createElement('div')
+      status.setAttribute('role', 'status')
+      showWorkerWarning(telegram.warning)
+      const line = document.createElement('div')
+      line.className = 'qo-channel'
+      status.textContent = telegram.status
+      line.append(status)
+      if (telegram.pending) watched.set(String(row.id), { row, mail })
+      mail.append(line)
+      if (telegram.setup) {
+        const link = document.createElement('a')
+        link.href = telegram.setup
+        gear(link, labels.channelSetup)
+        line.prepend(link)
+      }
+      if (telegram.available && row.notify_url) {
+        if (row.resend === 'manager') {
+          choices = document.createElement('details')
+          const title = document.createElement('summary')
+          title.textContent = labels.channels
+          choices.append(title)
+          action.append(choices)
+        }
+        const send = document.createElement('button')
+        send.type = 'button'
+        send.className = 'btn btn-sm btn-outline-primary'
+        send.textContent = telegram.repeat ? labels.channelRepeat : labels.channel
+        choices.append(send)
+        send.addEventListener('click', async () => {
+          if (clearing || saving) return
+          if (saved !== snapshot()) return notify(labels.first, 'danger')
+          clearing = actions.inert = send.disabled = true
+          let confirmed = false
+          const request = async extra => {
+            const controller = new AbortController()
+            const timeout = setTimeout(() => controller.abort(), 15000)
+            try {
+              const response = await fetch(row.notify_url, {
+                method: 'POST', mode: 'same-origin', redirect: 'error', signal: controller.signal,
+                body: new URLSearchParams({ event: row.id, channel: 'telegram', ...extra })
+              })
+              const data = await response.json()
+              if (!response.ok || data.error) throw new Error()
+              return data
+            } finally {
+              clearTimeout(timeout)
+            }
+          }
+          try {
+            const preview = await request({})
+            if (!preview.operation) throw new Error()
+            const confirmation = [preview.store, 'Telegram · ' + preview.chat, preview.text, labels.channelConfirm]
+            if (preview.button) confirmation.splice(3, 0, preview.button.text + ' → ' + preview.button.url)
+            if (preview.repeat) confirmation.push(labels.duplicate)
+            if (!window.confirm(confirmation.join('\n\n'))) return
+            confirmed = true
+            const result = await request({ operation: preview.operation, ack: '1' })
+            if (!result.queued) throw new Error()
+            notify(labels.queued, 'success')
+            message.dataset.queuedEvent = String(row.id)
+          } catch {
+            notify(confirmed ? labels.channelUnknown : labels.channelError, 'danger')
+          } finally {
+            clearing = actions.inert = send.disabled = false
+            await loadJournal(page)
+            if (!journal.hidden) summary.focus()
+          }
+        })
+      }
     }
     if (labels.resend && ['customer', 'manager'].includes(row.resend)) {
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = 'btn btn-sm btn-outline-primary ms-2'
+      button.className = 'btn btn-sm btn-outline-primary'
       button.textContent = row.manual ? labels.send : labels.repeat
       const prompt = (row.manual ? labels.sendConfirm : labels[row.resend]).replace('%s', row.order_id)
       button.setAttribute('aria-label', button.textContent + ' · ' + prompt)
@@ -403,7 +592,8 @@
           if (!journal.hidden) summary.focus()
         }
       })
-      mail.append(button)
+      if (choices !== action && !row.manual) button.textContent = labels.emailRepeat
+      choices.append(button)
     }
   }
 
@@ -457,6 +647,8 @@
       stats.querySelector('[data-breakdown]').hidden = !result.sources?.length
       renderStatistics(result.statistics)
       for (const row of result.rows) appendJournalRow(row)
+      if (!watched.has(message.dataset.queuedEvent)) clearQueued()
+      scheduleWatch()
       page = Number(result.page)
       through = Number(result.through)
       if (clear) clear.disabled = !Number.isSafeInteger(through) || through < 1
@@ -476,6 +668,7 @@
       clearTimeout(timeout)
       if (pending === controller) {
         pending = null
+        if (table.hidden) clearQueued()
         if (erase) {
           clearing = actions.inert = false
           for (const field of filters.elements) field.disabled = false
@@ -491,7 +684,10 @@
     event.preventDefault()
     loadJournal()
   })
-  journal.addEventListener('input', resetJournal)
+  journal.addEventListener('input', () => {
+    clearQueued()
+    resetJournal()
+  })
   journal.querySelector('[data-journal-reset]').addEventListener('click', () => {
     filters.reset()
     resetJournal()
