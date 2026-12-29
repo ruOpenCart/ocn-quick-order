@@ -15,6 +15,22 @@
   const historyPanel = form.querySelector('[data-settings-history]')
   historyPanel.addEventListener('ocn:settings-reload', () => { leaving = true })
   let saving = false
+  const checks = form.querySelector('[data-checks]')
+  if (checks) {
+    const output = checks.querySelector('output')
+    for (const button of checks.querySelectorAll('[data-channel]')) button.onclick = async () => {
+      const channel = button.dataset.channel
+      if (channel !== 'status' && !confirm(checks.dataset.confirm + ' ' + channel.toUpperCase())) return
+      checks.disabled = true
+      output.textContent = '…'
+      try {
+        const response = await fetch(checks.dataset.url, {method:'POST',mode:'same-origin',redirect:'error',body:new URLSearchParams({channel,confirm:'1'})})
+        const data = await response.json()
+        output.textContent = data.success || checks.dataset.failed
+      } catch { output.textContent = checks.dataset.failed }
+      finally { checks.disabled = false }
+    }
+  }
 
   function showTab(tab) {
     for (const button of tabs) {

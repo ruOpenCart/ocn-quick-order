@@ -207,6 +207,15 @@
         </section>
         <section role="tabpanel" id="quick_order-flow" aria-labelledby="quick_order-tab-flow" hidden>
           {% if desk %}
+            <fieldset class="quick_order-extra" data-checks data-url="{{ probe|e }}" data-failed="{{ probe_failed|e }}" data-confirm="{{ probe_confirm|e }}">
+              <legend>{{ probe_title }}</legend>
+              <p>{{ probe_help }}</p>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-primary" data-channel="status">{{ probe_status }}</button>
+                {% for key in ['smtp','telegram','crm'] %}<button type="button" class="btn btn-outline-secondary" data-channel="{{ key }}">{{ probe_test }} {{ key|upper }}</button>{% endfor %}
+              </div>
+              <output aria-live="polite" style="white-space:pre-line"></output>
+            </fieldset>
             <div><a class="btn btn-primary" href="{{ desk }}">{{ text_desk }}</a></div>
             <fieldset class="quick_order-extra">
               <legend>{{ text_assign }}</legend>

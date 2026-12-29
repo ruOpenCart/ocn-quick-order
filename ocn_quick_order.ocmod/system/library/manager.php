@@ -72,6 +72,11 @@ class Manager extends \Opencart\System\Engine\Model {
 		return $this->deliver($orderId, [$address], $store, $message, $config, true);
 	}
 
+	public function probe(string $email, array $config): bool {
+		$message = ['subject'=>'OCN Quick Order SMTP test','body'=>'OCN Quick Order · SMTP test'];
+		return $this->deliver(0, [$email], $this->storeName($config), $message, $config, false) === 'sent';
+	}
+
 	public function reminder(int $order, string $email, string $text, array $config): bool {
 		return $this->deliver($order, [$email], $this->storeName($config), ['subject'=>'Quick Order #' . $order,'body'=>$text], $config, false) === 'sent';
 	}

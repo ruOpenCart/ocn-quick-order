@@ -171,6 +171,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['schedule_steps'] = Schedule::STEPS;
 		$data['flow'] = Workflow::read($settings);
 		$data['pool'] = ($this->user->hasPermission('access', 'sale/order') && $this->user->hasPermission('modify', self::ROUTE)) ? Workflow::managers($this->db) : [];
+		$data['probe'] = $this->url->link(self::ROUTE . '.probe', $query, true);
 		$data['desk'] = ($this->user->hasPermission('access', 'sale/order') && $this->user->hasPermission('modify', self::ROUTE)) ? $this->url->link(self::ROUTE . '.desk', $query, true) : '';
 		$data['custom_fields'] = Fields::custom($settings) ?? Fields::custom([]);
 		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
@@ -334,6 +335,59 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	private function repeatDelay(int $id): int {
 		$this->load->model('setting/setting');
 		return Workflow::read($this->model_setting_setting->getSetting('module_quick_order',$id))['repeat'];
+	}
+
+	public function probe(): void {
+		if (!$this->allowed(true)) return;
+		$reply = ['error'=>$this->language->get('probe_failed')];
+		try {
+			$id = $this->storeId();
+			$channel = $this->request->post['channel'] ?? '';
+			if ($id < 0 || !isset($this->request->get['store_id']) || !$this->user->hasPermission('access','sale/order')
+				|| !in_array($channel,['status','smtp','telegram','crm'],true)) throw new \InvalidArgumentException();
+			$this->load->model('setting/setting');
+			$model = $this->model_setting_setting;
+			$config = $model->getSetting('config',$id) + $model->getSetting('config',0);
+			$flow = Workflow::read($model->getSetting('module_quick_order',$id));
+			if ($channel === 'status') {
+				$this->load->model('setting/cron');
+				$cron = $this->model_setting_cron->getCronByCode('ocn_quick_order');
+				$lines = ['Cron · ' . $this->language->get(empty($cron['status']) ? 'probe_off' : 'probe_on') . ' · ' . ($cron['date_modified'] ?? '—')];
+				foreach (['smtp'=>($config['config_mail_engine'] ?? '') === 'smtp' && !empty($config['config_mail_smtp_hostname']),
+					'telegram'=>$flow['telegram'],'crm'=>$flow['crm'] && Workflow::endpoint($id) && getenv('OCN_QO_CRM_TOKEN_'.$id,true)] as $name=>$on) {
+					$lines[] = strtoupper($name) . ' · ' . $this->language->get($on ? 'probe_on' : 'probe_off');
+				}
+				$table = DB_PREFIX . 'ocn_quick_order_job';
+				foreach ($this->db->query("SELECT channel,state,COUNT(*) AS n FROM $table WHERE store_id=$id GROUP BY channel,state ORDER BY channel,state")->rows as $job) {
+					$lines[] = $job['channel'] . ' · ' . $this->language->get('job_' . $job['state']) . ' · ' . $job['n'];
+				}
+				$reply = ['success'=>implode("\n",$lines)];
+			} else {
+				$key = 'qo_probe_'.$id.'_'.$channel;
+				if (($this->request->post['confirm'] ?? '') !== '1' || ($this->session->data[$key] ?? 0) > time()-60) throw new \InvalidArgumentException();
+				$this->session->data[$key] = time();
+				$sent = false;
+				if ($channel === 'smtp' && ($config['config_mail_engine'] ?? '') === 'smtp') {
+					$this->load->model('user/user');
+					$user = $this->model_user_user->getUser($this->user->getId());
+					$sent = (new Manager($this->registry))->probe((string)$user['email'],$config);
+				} elseif ($channel === 'crm' && $flow['crm']) {
+					$sent = \Opencart\System\Library\Extension\OcnQuickOrder\Jobs::webhook($id,['event'=>'quick_order.test','store_id'=>$id])[0] === 'accepted';
+				} elseif ($channel === 'telegram' && $flow['telegram'] && $this->user->hasPermission('access','extension/ocn_notifications/module/ocn_notifications')) {
+					$this->load->model('setting/extension');
+					if (!$this->model_setting_extension->getExtensionByCode('module','ocn_notifications')) throw new \InvalidArgumentException();
+					$queue = new \Opencart\System\Library\Extension\OcnNotifications\Queue($this->db);
+					$target = $queue->settings($id);
+					if (!empty($target['enabled'])) {
+						$sent = (new \Opencart\System\Library\Extension\OcnNotifications\Telegram())->send($id,$target['chat'],$target['identity_hash'],'OCN Quick Order · Telegram test')[0] === 'accepted';
+					}
+				}
+				if ($sent) $reply = ['success'=>$this->language->get('probe_sent')];
+			}
+		} catch (\Throwable) {
+			// Never include an exception containing the recipient, endpoint or credentials.
+		}
+		$this->response->setOutput(json_encode($reply,JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
 	public function work(): void {

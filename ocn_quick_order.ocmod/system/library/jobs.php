@@ -87,7 +87,7 @@ final class Jobs {
 		curl_setopt_array($handle, [
 			CURLOPT_POST=>true, CURLOPT_POSTFIELDS=>json_encode($payload, JSON_THROW_ON_ERROR),
 			CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer ' . $token,
-				'Idempotency-Key: qo-' . $store . '-' . (int)$payload['order_id']],
+				'Idempotency-Key: qo-' . $store . '-' . ($payload['event'] === 'quick_order.test' ? 'test-' . bin2hex(random_bytes(8)) : (int)$payload['order_id'])],
 			CURLOPT_RESOLVE=>[$host . ':443:' . $ip], CURLOPT_FOLLOWLOCATION=>false, CURLOPT_PROXY=>'',
 			CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2, CURLOPT_CONNECTTIMEOUT=>3, CURLOPT_TIMEOUT=>6,
 			CURLOPT_WRITEFUNCTION=>static fn($handle,$bytes)=>strlen($bytes)
