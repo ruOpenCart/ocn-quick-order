@@ -469,7 +469,7 @@
         fragment.innerHTML = result?.html || ''
         const dialog = fragment.content.querySelector('dialog')
         const form = dialog?.querySelector('#ocn-quick-order-form')
-        if (form?.dataset.product !== id) {
+        if (!form || (id === '0' ? form.dataset.basket !== '1' : form.dataset.product !== id)) {
           notice.textContent = result?.error || template.dataset.failure
           notice.hidden = false
           return
@@ -480,12 +480,36 @@
       document.body.append(dialog)
       dialog.addEventListener('close', () => {
         dialog.remove()
+        if (id === '0' && !dialog.querySelector('[data-qo-success]').hidden) {
+          location.reload()
+          return
+        }
         if (retain()) retained.set(id, entry)
         button.focus({ preventScroll: true })
       }, { once: true })
       show()
     }
 
+    if (template.dataset.basket === '1') {
+      const attachCart = () => {
+        const cart = document.querySelector('#shopping-cart, #checkout-cart')
+        if (!cart || cart.querySelector('[data-order-cart]')) return
+        const checkout = cart.querySelector('a[href*="checkout/checkout" i],a[href*="checkout%2Fcheckout" i],#button-checkout,.text-end > a.btn-primary,.text-end > a.btn-solid')
+        if (!checkout) return
+        const button = template.content.querySelector('button').cloneNode(true)
+        button.dataset.orderCart = '1'
+        button.classList.add('mt-2')
+        const notice = document.createElement('div')
+        notice.className = 'text-danger small'
+        notice.setAttribute('role','alert')
+        notice.hidden = true
+        checkout.after(button,notice)
+        button.onclick = () => launch(button,'0')
+      }
+      attachCart()
+      new MutationObserver(attachCart).observe(document.body,{childList:true,subtree:true})
+      return
+    }
     const pending = new Set()
     let scheduled = false
     async function filterTiles() {

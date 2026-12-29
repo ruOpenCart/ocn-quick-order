@@ -156,7 +156,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	public function form(int $id, bool $listing = false, string $section = 'other'): array {
-		$context = $this->context($id, $listing ? $section : 'product');
+		$basket = $section === 'cart';
+		$context = $this->context($id, $basket ? 'product' : ($listing ? $section : 'product'));
+		if ($basket && !Workflow::read($context['settings'])['cart']) throw new DomainException('checkout');
 		[, , $maximum] = $this->options($context, [], max(1, (int)$context['product']['minimum']), true);
 		$nonce = time() . '-' . bin2hex(random_bytes(16)) . '-' . ($listing ? $section : 'product');
 		$logged = $this->customer->isLogged();
@@ -181,10 +183,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		return [
 			'product_id' => $id,
 			'listing_name' => $listing ? html_entity_decode($context['product']['name'], ENT_QUOTES, 'UTF-8') : '',
-			'choices' => $listing ? $this->choices($context) : [],
+			'basket' => $basket,
+			'choices' => $listing && !$basket ? $this->choices($context) : [],
 			'captcha' => $context['protection']['captcha'] ? implode(' + ', $this->challenge($nonce)) : '',
 			'token' => $token . '.' . $this->sign([$token, $id, $context['store'], $this->customer->getId()]),
-			'minimum' => max(1, (int)$context['product']['minimum']),
+			'minimum' => $basket ? 1 : max(1, (int)$context['product']['minimum']),
 			'maximum' => $maximum,
 			'information_id' => $context['info'],
 			'policy_title' => html_entity_decode($context['policy']['title'], ENT_QUOTES, 'UTF-8'),
@@ -296,22 +299,111 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		return [$options, $extra, $maximum];
 	}
 
-	private function calculate(array $context, array $post, string $token): array {
+	/** Only the current store, session and customer may supply cart lines. */
+	private function basket(bool $lock = false): array {
+		$store = (int)$this->config->get('config_store_id');
+		$customer = (int)$this->customer->getId();
+		$session = $this->db->escape($this->session->getId());
+		$rows = $this->db->query("SELECT cart_id,product_id,quantity,`option`,subscription_plan_id FROM " . DB_PREFIX . "cart
+			WHERE store_id=$store AND customer_id=$customer AND session_id='$session'
+			ORDER BY product_id,cart_id LIMIT 51" . ($lock ? ' FOR UPDATE' : ''))->rows;
+		if (!$rows || count($rows)>50) throw new DomainException('checkout');
+		foreach (['coupon','reward','voucher','vouchers','shipping_method','payment_method'] as $key) {
+			if (!empty($this->session->data[$key])) throw new DomainException('checkout');
+		}
+		if ($customer && $this->customer->getBalance() > 0 && $this->config->get('total_credit_status')) throw new DomainException('checkout');
+		return $rows;
+	}
+
+	public function cartForm(): array {
+		$rows = $this->basket();
+		return $this->form((int)$rows[0]['product_id'],true,'cart');
+	}
+
+	private function lockProduct(int $id): void {
+		$product = $this->db->query("SELECT master_id FROM " . DB_PREFIX . "product WHERE product_id=$id FOR UPDATE")->row;
+		if (!$product) throw new DomainException('quantity');
+		$master = (int)($product['master_id'] ?: $id);
+		if ($master !== $id) $this->db->query("SELECT product_id FROM " . DB_PREFIX . "product WHERE product_id=$master FOR UPDATE");
+		$this->db->query("SELECT product_option_value_id FROM " . DB_PREFIX . "product_option_value WHERE product_id=$master FOR UPDATE");
+	}
+
+	private function basketQuote(array $context, string $token, array $rows): array {
+		if (!Workflow::read($context['settings'])['cart']) throw new DomainException('form_changed');
+		if ((int)$rows[0]['product_id'] !== (int)$context['product']['product_id']) throw new DomainException('changed');
+		$counts = $masterCounts = $optionCounts = $lines = $taxes = $options = [];
+		$subtotal = $total = 0.0;
+		$quantity = 0;
+		foreach ($rows as $row) {
+			$id = (int)$row['product_id'];
+			$counts[$id] = ($counts[$id] ?? 0) + (int)$row['quantity'];
+		}
+		$native = $this->cart->getProducts();
+		if (count($native) !== count($rows)) throw new DomainException('changed');
+		foreach ($rows as $row) {
+			$id = (int)$row['product_id'];
+			$qty = (int)$row['quantity'];
+			if ($row['subscription_plan_id'] || $qty < 1) throw new DomainException('checkout');
+			$item = $this->context($id,'product');
+			$product = $item['product'];
+			if ($counts[$id] > (int)$product['quantity']) throw new DomainException('quantity');
+			$master = (int)$product['master_id'] ?: $id;
+			$masterCounts[$master] = ($masterCounts[$master] ?? 0) + $qty;
+			$values = json_decode($row['option'],true);
+			if (!is_array($values)) throw new DomainException('checkout');
+			$part = $this->calculate($item,['quantity'=>$qty,'option'=>$values],$token,$counts[$id]);
+			$line = $part['line'];
+			$current = $native[$row['cart_id']] ?? [];
+			if (empty($current['stock']) || (int)$current['quantity'] !== $qty || abs($current['total']-$line['total']) > 0.0001) throw new DomainException('checkout');
+			foreach ($line['option'] as $option) {
+				$key = $option['product_option_value_id'];
+				if ($key) $optionCounts[$key] = ($optionCounts[$key] ?? 0) + $qty;
+			}
+			$lines[] = $line;
+			$subtotal += $line['total'];
+			$total += $part['total'];
+			$quantity += $qty;
+			foreach ($part['totals'] as $amount) {
+				if ($amount['code'] === 'tax') $taxes[$amount['title']] = ($taxes[$amount['title']] ?? 0) + $amount['value'];
+			}
+			$options[] = ['name'=>$part['preview']['name'] . ' × ' . $qty,'value'=>$part['preview']['total']];
+			array_push($options,...$part['preview']['options']);
+		}
+		foreach (['product'=>$masterCounts,'product_option_value'=>$optionCounts] as $table=>$required) {
+			if (!$required) continue;
+			$ids = implode(',',array_map('intval',array_keys($required)));
+			foreach ($this->db->query("SELECT {$table}_id AS id, quantity FROM " . DB_PREFIX . "$table WHERE subtract=1 AND {$table}_id IN ($ids)")->rows as $stock) {
+				if ($required[$stock['id']] > (int)$stock['quantity']) throw new DomainException('quantity');
+			}
+		}
+		if ($total >= 100000000000) throw new DomainException('checkout');
+		$totals = [$this->totalRow('sub_total',$this->language->get('text_quick_subtotal'),$subtotal)];
+		foreach ($taxes as $title=>$value) $totals[] = $this->totalRow('tax',(string)$title,$value);
+		$totals[] = $this->totalRow('total',$this->language->get('text_quick_total'),$total);
+		$currency = $context['currency'];
+		$ids = array_map('intval',array_column($rows,'cart_id'));
+		$preview = ['name'=>$this->language->get('text_basket'),'minimum'=>1,'maximum'=>1,'quantity'=>$quantity,'price'=>'',
+			'options'=>$options,'total'=>html_entity_decode($this->currency->format($total,$currency['code']),ENT_QUOTES,'UTF-8'),
+			'signature'=>$this->sign([$token,$context['status'],$this->config->get('config_customer_group_id'),$ids,$lines,$totals,$currency['code'],$currency['value']])];
+		return compact('ids','lines','totals','total','preview');
+	}
+
+	private function calculate(array $context, array $post, string $token, int $tier = 0): array {
 		$product = $context['product'];
 		$id = (int)$product['product_id'];
 		$quantity = filter_var($post['quantity'] ?? null, FILTER_VALIDATE_INT);
 		$minimum = max(1, (int)$product['minimum']);
 		if ($quantity === false) throw new DomainException('quantity');
-		if ($quantity < $minimum) throw ProductError::quantity($minimum, (int)$product['quantity'], true);
+		if (($tier ?: $quantity) < $minimum) throw ProductError::quantity($minimum, (int)$product['quantity'], true);
 		if (!is_array($post['option'] ?? []) || !empty($post['subscription_plan_id'])) throw new DomainException('option');
 		[$options, $extra, $maximum] = $this->options($context, $post['option'] ?? [], $quantity);
 
-		// Cart::getProducts applies the winning quantity tier to the original
-		// price. No quantities, coupons or rewards from the shopping cart apply.
+		$tier = $tier ?: $quantity;
+		// Cart lines of the same product share a tier. A single-product order remains independent.
 		$group = (int)$this->config->get('config_customer_group_id');
 		$row = $this->db->query("SELECT p.price AS base,d.type,d.price FROM " . DB_PREFIX . "product p
 			LEFT JOIN " . DB_PREFIX . "product_discount d ON d.product_id=p.product_id AND d.customer_group_id=$group
-				AND d.quantity<=$quantity AND (d.date_start='0000-00-00' OR d.date_start<NOW())
+				AND d.quantity<=$tier AND (d.date_start='0000-00-00' OR d.date_start<NOW())
 				AND (d.date_end='0000-00-00' OR d.date_end>NOW())
 			WHERE p.product_id=$id ORDER BY d.quantity DESC,d.priority ASC,d.price ASC LIMIT 1")->row;
 		if (!$row) throw new DomainException('changed');
@@ -458,7 +550,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 		// The optional section is part of the signed nonce. Pre-1.15 forms have no attribution.
 		$source = explode('-', $parts[1], 3)[2] ?? null;
-		if ($source !== null && !in_array($source, Visibility::SECTIONS, true)) throw new DomainException('warning');
+		$basket = $source === 'cart';
+		if ($source !== null && !$basket && !in_array($source, Visibility::SECTIONS, true)) throw new DomainException('warning');
 		// Ignore quotes and unauthenticated garbage. Older tokens are checked against the full context below.
 		if ($submit) {
 			if (isset($parts[4])) $result = 'error';
@@ -482,7 +575,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		if (!$submit || !isset($parts[4])) {
 			$context = $this->context($id);
 			if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');
-			if (!$submit) return $this->calculate($context, $post, $token)['preview'];
+			if (!$submit) return ($basket ? $this->basketQuote($context,$token,$this->basket()) : $this->calculate($context, $post, $token))['preview'];
 			$result = 'error';
 		}
 
@@ -507,11 +600,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			try {
 				// Validate again under the lock, including variant stock and the
 				// quote signed for the current currency and consent document.
-				$product = $this->db->query("SELECT master_id FROM " . DB_PREFIX . "product WHERE product_id=$id FOR UPDATE")->row;
-				if (!$product) throw new DomainException('quantity');
-				$master = (int)($product['master_id'] ?: $id);
-				if ($master !== $id) $this->db->query("SELECT product_id FROM " . DB_PREFIX . "product WHERE product_id=$master FOR UPDATE");
-				$this->db->query("SELECT product_option_value_id FROM " . DB_PREFIX . "product_option_value WHERE product_id=$master FOR UPDATE");
+				$cartRows = $basket ? $this->basket(true) : [];
+				$ids = $basket ? array_unique(array_map('intval',array_column($cartRows,'product_id'))) : [$id];
+				foreach ($ids as $lockedId) {
+					$this->lockProduct($lockedId);
+				}
 				$context = $this->context($id);
 				if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');
 				[$values, $errors] = $this->additionalFields($context['fields'], $post);
@@ -538,7 +631,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 						throw new DomainException('limit');
 					}
 				}
-				$quote = $this->calculate($context, $post, $token);
+				$quote = $basket ? $this->basketQuote($context,$token,$cartRows) : $this->calculate($context, $post, $token);
 				if (!is_string($post['signature'] ?? null) || !hash_equals($quote['preview']['signature'], $post['signature'])) throw new DomainException('changed');
 
 				$info = $context['info'];
@@ -547,6 +640,12 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$orderId = $this->createOrder($context, $quote, htmlspecialchars($name, ENT_COMPAT, 'UTF-8'), $telephone, $values);
 				$this->db->query("UPDATE $table SET order_id=$orderId WHERE request_key='$key' AND store_id=$store");
 				if ($this->db->countAffected() !== 1) throw new RuntimeException('Quick order receipt unavailable');
+				if ($basket) {
+					$ids = implode(',', $quote['ids']);
+					$this->db->query("DELETE FROM " . DB_PREFIX . "cart WHERE cart_id IN ($ids) AND store_id=$store AND customer_id=" . (int)$this->customer->getId()
+						. " AND session_id='" . $this->db->escape($this->session->getId()) . "'");
+					if ($this->db->countAffected() !== count($quote['ids'])) throw new DomainException('changed');
+				}
 				$this->db->query('COMMIT');
 			} catch (Throwable $error) {
 				$this->db->query('ROLLBACK');
@@ -558,6 +657,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 
 		// Only the creator reaches this point. Retries return the saved receipt
 		// above, even while a slow mail server is still handling the first request.
+		if ($basket) unset($this->session->data['shipping_methods'], $this->session->data['payment_methods'], $this->session->data['order_id']);
 		$flow = Workflow::read($context['settings']);
 		try {
 			Workflow::created($this->db, $store, $orderId, $flow, $post);
@@ -668,7 +768,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'customer_id' => (int)$this->customer->getId(), 'customer_group_id' => (int)$this->config->get('config_customer_group_id'),
 			'firstname' => $name, 'lastname' => '', 'telephone' => $telephone, 'custom_field' => [],
 			'email' => $values['email'],
-			'comment' => $orderComment, 'products' => [$quote['line']], 'totals' => $quote['totals'], 'total' => $quote['total'],
+			'comment' => $orderComment, 'products' => $quote['lines'] ?? [$quote['line']], 'totals' => $quote['totals'], 'total' => $quote['total'],
 			'affiliate_id' => 0, 'commission' => 0, 'marketing_id' => 0, 'tracking' => '',
 			'language_id' => (int)$this->config->get('config_language_id'), 'language_code' => $context['code'],
 			'currency_id' => (int)$currency['currency_id'], 'currency_code' => $currency['code'], 'currency_value' => (float)$currency['value'],

@@ -73,7 +73,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$source = $filters['source'] ?? '';
 		if ($source === 'unknown') $where[] = 'j.source IS NULL';
 		elseif ($source !== '') {
-			if (!in_array($source, Visibility::SECTIONS, true)) throw new \InvalidArgumentException();
+			if (!in_array($source, Visibility::SOURCES, true)) throw new \InvalidArgumentException();
 			$where[] = "j.source='$source'";
 		}
 		$period = $where;
@@ -241,13 +241,13 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$config = $this->model_setting_setting->getSetting('config', $store);
 			$sender = new Manager($this->registry);
 			// Persist the attempt before SMTP. A timeout must not lead to an automatic retry.
-			$origin = in_array($row['source'], Visibility::SECTIONS, true) ? "'" . $row['source'] . "'" : 'NULL';
+			$origin = in_array($row['source'], Visibility::SOURCES, true) ? "'" . $row['source'] . "'" : 'NULL';
 			$this->db->query("INSERT INTO $table (store_id,product_id,order_id,result,mail,date_added,source)
 				VALUES ($store,$product,$order,'$result','pending',NOW(),$origin)");
 			$id = $this->db->getLastId();
 			try {
 				$status = $customer ? $sender->confirm($order, $row['email'], $_, $config)
-					: $this->repeatManager($sender, $store, $order, $product, $settings, $locale, $_, $config);
+					: $this->repeatManager($sender, $store, $order, $product, $settings, $locale, $_, $config, $row['source'] === 'cart');
 			} catch (\Throwable $e) {
 				Manager::failure($this->log, $order, 0, $customer);
 				$status = 'failed';
@@ -260,7 +260,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	private function repeatManager(Manager $sender, int $store, int $order, int $product, array $settings,
-		string $locale, array $language, array $config): string {
+		string $locale, array $language, array $config, bool $cart): string {
 		$row = $this->db->query("SELECT o.firstname,o.telephone,o.email,o.comment,o.total,o.currency_code,o.currency_value,
 			p.name,p.quantity,p.order_product_id FROM " . DB_PREFIX . "order o JOIN " . DB_PREFIX . "order_product p ON p.order_id=o.order_id
 			WHERE o.order_id=$order AND o.store_id=$store AND p.product_id=$product LIMIT 1")->row;
@@ -273,6 +273,21 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 		$preview = ['name' => $decode($row['name']), 'quantity' => $row['quantity'], 'options' => $options,
 			'total' => $decode($this->currency->format((float)$row['total'], $row['currency_code'], (float)$row['currency_value']))];
+		if ($cart) {
+			$preview['name'] = $language['text_basket'];
+			$preview['quantity'] = 0;
+			$preview['options'] = [];
+			$lines = $this->db->query("SELECT order_product_id,name,quantity FROM " . DB_PREFIX . "order_product WHERE order_id=$order ORDER BY order_product_id")->rows;
+			$details = [];
+			foreach ($this->db->query("SELECT order_product_id,name,value FROM " . DB_PREFIX . "order_option WHERE order_id=$order ORDER BY order_option_id")->rows as $option) {
+				$details[$option['order_product_id']][] = ['name'=>$decode($option['name']),'value'=>$decode($option['value'])];
+			}
+			foreach ($lines as $item) {
+				$preview['quantity'] += (int)$item['quantity'];
+				$preview['options'][] = ['name'=>$decode($item['name']),'value'=>'× ' . $item['quantity']];
+				array_push($preview['options'],...($details[$item['order_product_id']] ?? []));
+			}
+		}
 		$values = ['email' => $row['email']];
 		// Only read the two fields from the module's own structured order comment.
 		$comment = explode("\n", $row['comment'], 2);

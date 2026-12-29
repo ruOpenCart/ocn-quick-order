@@ -426,3 +426,6 @@ $_['builder_callback'] = 'Callback';
 $_['builder_extended'] = 'All standard fields';
 $_['builder_steps'] = 'Two steps — contact details, then extra fields and consent';
 $_['builder_help'] = 'Presets change the three standard fields. Disabling email also disables customer messages. Custom fields are kept. Drag the rows or use the arrow buttons.';
+$_['section_cart'] = 'Cart';
+$_['flow_cart'] = 'Quick order for the entire cart';
+$_['help_cart'] = 'Ordered items are removed from the cart. Use standard checkout for coupons, points and selected shipping methods.';

@@ -3,6 +3,7 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 final class Visibility {
 	public const KEY = 'module_quick_order_visibility';
+	public const SOURCES = [...self::SECTIONS,'cart'];
 	public const SECTIONS = ['product', 'home', 'category', 'search', 'special', 'manufacturer', 'wishlist', 'other'];
 
 	public static function section(string $route): string {

@@ -108,8 +108,14 @@ class Button extends \Opencart\System\Engine\Controller {
 		$text['appearance'] = Appearance::read($context['settings']) ?? Appearance::read([]);
 		$text['appearance_locale'] = $context['code'];
 		$section = Visibility::section((string)($this->request->get['route'] ?? ''));
+		$basket = ($this->request->get['route'] ?? '') === 'checkout/cart'
+			&& !empty(\Opencart\System\Library\Extension\OcnQuickOrder\Workflow::read($context['settings'])['cart']);
+		if ($basket) {
+			$section = 'cart';
+			$text['basket'] = true;
+		}
 		$rules = Visibility::read($context['settings']);
-		if (!$rules || !in_array($section, $rules['sections'], true)) return;
+		if (!$rules || (!$basket && !in_array($section, $rules['sections'], true))) return;
 		$params = ['language' => $context['code'], 'section' => $section];
 		$text['listing'] = $this->url->link(self::ROUTE . '.form', $params);
 		if ($rules['mode'] !== 'all') $text['visibility_url'] = $this->url->link(self::ROUTE . '.visible', $params);

@@ -253,6 +253,8 @@
                 {% endfor %}
               </div>
               <p class="form-text">{{ flow_events }}</p>
+              <label class="form-check form-switch"><input class="form-check-input" type="checkbox" data-flow name="module_quick_order_rules[cart]" {% if flow.cart %}checked{% endif %}/> {{ flow_cart }}</label>
+              <p class="form-text">{{ help_cart }}</p>
               <p class="form-text">{{ help_automation }}</p>
             </fieldset>
             <fieldset class="quick_order-extra">
@@ -481,7 +483,7 @@
               <label class="form-label" for="journal-source">{{ column_journal_source }}</label>
               <select form="form-quick_order-journal" class="form-select" id="journal-source" name="source">
                 <option value="">{{ text_all_sources }}</option>
-                {% for key in visibility_sections %}
+                {% for key in visibility_sections|merge(['cart']) %}
                   <option value="{{ key }}">{{ _context['section_' ~ key] }}</option>
                 {% endfor %}
                 <option value="unknown">{{ text_unknown_source }}</option>

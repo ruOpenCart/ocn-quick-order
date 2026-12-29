@@ -62,3 +62,5 @@ $_['error_extra'] = 'Check this field. Use a single line up to 120 characters wi
 $_['text_metrics'] = 'Allow campaign tags to be stored and the order event sent to Yandex Metrica and Google Analytics (optional).';
 $_['step_next'] = 'Next · 1 of 2';
 $_['step_back'] = 'Back · 2 of 2';
+$_['text_basket'] = 'Entire cart';
+$_['button_basket'] = 'Quick order for the entire cart';

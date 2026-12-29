@@ -4,7 +4,7 @@
     <button type="button" class="btn btn-light ocn-quick-order-close" data-qo-close aria-label="{{ button_close }}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
   </div>
   <form id="ocn-quick-order-form" class="ocn-quick-order-form" novalidate method="post" action="{{ submit }}"
-        {% if flow.steps %}data-steps="1"{% endif %} data-quote="{{ quote }}" data-token="{{ token|e }}" data-product="{{ product_id }}"
+        {% if flow.steps %}data-steps="1"{% endif %} {% if basket %}data-basket="1"{% endif %} data-quote="{{ quote }}" data-token="{{ token|e }}" data-product="{{ product_id }}"
         data-failure="{{ error_warning|e }}" data-loading="{{ text_loading|e }}">
     <div class="ocn-quick-order-product">
       <strong data-qo-product>{{ listing_name|e }}</strong>
@@ -31,7 +31,7 @@
       <dl data-qo-options hidden></dl>
       <button type="button" class="btn btn-link ocn-quick-order-edit" data-qo-edit hidden><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{ button_options }}</button>
       <div class="ocn-quick-order-totals">
-        <div class="input-group ocn-quick-order-stepper">
+        <div class="input-group ocn-quick-order-stepper"{% if basket %} hidden{% endif %}>
           <button type="button" class="btn btn-outline-secondary" data-qo-step="-1" aria-label="{{ entry_quantity }} −1" aria-controls="input-qo-quantity"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
           <input type="number" name="quantity" id="input-qo-quantity" class="form-control" step="1" min="{{ minimum }}" max="{{ maximum }}" value="{{ minimum }}" inputmode="numeric" required aria-label="{{ entry_quantity }}" aria-describedby="qo-range error-qo-quantity"
                  data-minimum-error="{{ error_minimum|e }}" data-maximum-error="{{ error_maximum|e }}" data-ocn-required-message="{{ error_quantity|e }}"/>
@@ -43,7 +43,7 @@
           <small data-qo-unit hidden>{{ text_price }} <span></span></small>
         </div>
       </div>
-      <small id="qo-range" class="d-block" data-qo-range data-minimum="{{ text_minimum|e }}" data-maximum="{{ text_maximum|e }}" aria-live="polite"></small>
+      <small {% if basket %}hidden{% endif %} id="qo-range" class="d-block" data-qo-range data-minimum="{{ text_minimum|e }}" data-maximum="{{ text_maximum|e }}" aria-live="polite"></small>
       <div id="error-qo-quantity" class="invalid-feedback" role="alert"></div>
     </div>
     <div id="qo-warning" class="alert alert-danger mb-0" role="alert" tabindex="-1" data-qo-warning hidden></div>

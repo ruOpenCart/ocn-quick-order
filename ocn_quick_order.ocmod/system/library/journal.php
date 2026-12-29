@@ -46,7 +46,7 @@ final class Journal {
 	}
 
 	public static function record(object $db, int $store, int $product, int $order, string $result, string $mail, int $days, ?string $source = null): void {
-		if (($source !== null && !in_array($source, Visibility::SECTIONS, true)) || !in_array($result, self::RESULTS, true) || !in_array($mail, self::MAIL, true) || $days < 1 || $days > 3650) {
+		if (($source !== null && !in_array($source, Visibility::SOURCES, true)) || !in_array($result, self::RESULTS, true) || !in_array($mail, self::MAIL, true) || $days < 1 || $days > 3650) {
 			throw new \InvalidArgumentException('Invalid journal event');
 		}
 		$table = DB_PREFIX . 'ocn_quick_order_journal';

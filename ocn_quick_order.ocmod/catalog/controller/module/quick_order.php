@@ -46,7 +46,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$id = $this->request->post['product_id'] ?? '';
 			if (!is_string($id) || !ctype_digit($id)) throw new DomainException('checkout');
 			$this->load->model(self::ROUTE);
-			$form = $this->model_extension_ocn_quick_order_module_quick_order->form((int)$id, true, $this->listSection());
+			$model = $this->model_extension_ocn_quick_order_module_quick_order;
+			$form = ($this->request->get['section'] ?? '') === 'cart' ? $model->cartForm() : $model->form((int)$id, true, $this->listSection());
 			$params = ['language' => $form['appearance_locale']];
 			$form['quote'] = $this->url->link(self::ROUTE . '.quote', $params);
 			$form['submit'] = $this->url->link(self::ROUTE . '.submit', $params);
