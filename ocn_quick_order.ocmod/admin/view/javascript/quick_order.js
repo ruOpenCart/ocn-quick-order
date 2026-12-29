@@ -60,6 +60,7 @@
 
   const fields = [...form.querySelectorAll('select[data-field]')]
   const extras = [...form.querySelectorAll('[data-extra]')].map(row => ({
+    captions: [...row.querySelectorAll('[data-caption]')],
     enabled: row.querySelector('[data-flag="enabled"]'),
     required: row.querySelector('[data-flag="required"]'),
     sort: row.querySelector('[type="number"]'),
@@ -456,7 +457,16 @@
         }
       }
     }
-    tr.insertCell().textContent = row.result
+    const outcome = tr.insertCell()
+    outcome.textContent = row.result
+    if (calls && row.order_url && row.order_id) {
+      const edit = document.createElement('button')
+      edit.type = 'button'
+      edit.className = 'btn btn-sm btn-link d-block p-0'
+      edit.textContent = calls.dataset.edit
+      edit.addEventListener('click', () => agenda(row.order_id))
+      outcome.append(edit)
+    }
     const mail = tr.insertCell()
     tr.insertCell().textContent = sourceLabel(row.source)
     tr.insertCell().className = 'qo-journal-actions'
@@ -597,6 +607,150 @@
     }
   }
 
+  const calls = journal.querySelector('[data-calls]')
+  let agendaPage = 1
+  let editing = 0
+  let revision = 0
+  let busyCalls = false
+  const part = name => calls.querySelector('[data-' + name + ']')
+  function syncDue() {
+    part('due').disabled = ['done', 'declined'].includes(part('outcome').value)
+  }
+  async function agenda(order = 0, save = false, target = agendaPage) {
+    if (!calls || busyCalls || (editing && !save)) {
+      if (calls && editing && order) part('owner').focus()
+      return
+    }
+    const params = new URLSearchParams({order, page: target})
+    const editor = part('call-editor')
+    const error = part('call-error')
+    if (save) {
+      params.set('save', '1')
+      params.set('revision', revision)
+      params.set('manager', part('owner').value)
+      for (const name of ['outcome','due','note']) params.set(name, part(name).value)
+    }
+    busyCalls = editor.disabled = true
+    error.hidden = true
+    if (order) calls.open = true
+    try {
+      const response = await fetch(calls.dataset.calls, {method:'POST', body:params, mode:'same-origin', redirect:'error'})
+      const data = await response.json()
+      if (data.error) {
+        error.textContent = data.error
+        error.hidden = false
+        return
+      }
+      const select = part('owner')
+      select.options.length = 1
+      for (const [id, name] of Object.entries(data.managers)) select.add(new Option(name, id))
+      part('zone').textContent = data.zone
+      editing = save ? 0 : order
+      editor.hidden = !editing
+      if (editing) {
+        const item = data.current
+        revision = item.revision || 0
+        editor.querySelector('legend').textContent = '#' + order
+        select.value = item.manager_id || '0'
+        if (select.selectedIndex < 0) select.value = '0'
+        part('outcome').value = item.outcome || 'open'
+        part('due').value = item.due || ''
+        part('note').value = item.note || ''
+        syncDue()
+        editor.disabled = false
+        select.focus()
+      }
+      agendaPage = data.page
+      part('call-prev').disabled = agendaPage <= 1
+      part('call-next').disabled = !data.more
+      part('call-count').textContent = data.overdue || ''
+      const list = part('agenda')
+      list.textContent = data.rows.length ? '' : calls.dataset.empty
+      for (const item of data.rows) {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'list-group-item list-group-item-action' + (item.late ? ' list-group-item-danger' : '')
+        const time = item.when ? (item.late ? calls.dataset.late : calls.dataset.next) + ' ' + item.when : ''
+        const status = part('outcome').querySelector('option[value="' + item.outcome + '"]').textContent
+        btn.textContent = ['#' + item.order_id, time, data.managers[item.manager_id] || select.options[0].text, status].filter(Boolean).join(' · ')
+        btn.addEventListener('click', () => agenda(item.order_id))
+        list.append(btn)
+      }
+    } catch {
+      error.textContent = labels.failed
+      error.hidden = false
+    } finally {
+      busyCalls = editor.disabled = false
+    }
+  }
+  if (calls) {
+    part('outcome').addEventListener('change', syncDue)
+    part('call-save').addEventListener('click', () => agenda(editing, true, 1))
+    part('call-close').addEventListener('click', () => {
+      editing = 0
+      part('call-editor').hidden = true
+      agenda()
+    })
+    part('call-prev').addEventListener('click', () => agenda(0, false, agendaPage - 1))
+    part('call-next').addEventListener('click', () => agenda(0, false, agendaPage + 1))
+    calls.addEventListener('toggle', () => { if (calls.open && !editing) agenda() })
+    setInterval(() => { if (!journal.hidden && !document.hidden && !editing) agenda() }, 60000)
+  }
+
+  const exportButton = journal.querySelector('[data-export]')
+  exportButton?.addEventListener('click', async () => {
+    if (clearing || saving || !filters.reportValidity()) return
+    exportButton.disabled = true
+    try {
+      const body = new FormData(filters)
+      body.set('export', 'csv')
+      const response = await fetch(filters.action, {method: 'POST', body, mode: 'same-origin', redirect: 'error'})
+      const data = await response.json()
+      if (data.overflow) return notify(exportButton.dataset.export, 'danger')
+      if (!Array.isArray(data.events)) throw new Error()
+      const keys = ['id','date_added','product_id','source','order_id','result','mail']
+      const cell = value => '"' + String(value ?? '').replace(/^[\s=+@-]/, "'$&").replaceAll('"','""') + '"'
+      const csv = [keys.join(';'), ...data.events.map(row => keys.map(k => cell(row[k])).join(';'))]
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob(['\uFEFF', csv.join('\r\n')], {type: 'text/csv;charset=utf-8'}))
+      link.download = 'quick-order.csv'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+    } catch {
+      notify(labels.failed, 'danger')
+    } finally {
+      exportButton.disabled = false
+    }
+  })
+
+  function renderTrend(result, data) {
+    const body = stats.querySelector('[data-trend] tbody')
+    if (!body) return
+    body.replaceChildren()
+    const line = (title, values, bold = false) => {
+      const tr = body.insertRow()
+      if (bold) tr.className = 'fw-bold'
+      tr.insertCell().textContent = title
+      tr.insertCell().textContent = countFormat.format(values.attempts)
+      tr.insertCell().textContent = countFormat.format(values.created)
+      const rate = tr.insertCell()
+      rate.textContent = values.conversion === null ? '—' : rateFormat.format(values.conversion / 100)
+      if (values.conversion !== null) {
+        const bar = document.createElement('meter')
+        bar.max = 100
+        bar.value = values.conversion
+        bar.className = 'd-block w-100'
+        bar.setAttribute('aria-hidden', 'true')
+        rate.append(bar)
+      }
+    }
+    if (result.previous) {
+      line(data.get('from') + ' – ' + data.get('to'), result.statistics, true)
+      line(result.previous.first + ' – ' + result.previous.last, result.previous, true)
+    }
+    for (const [date, values] of Object.entries(result.trend || {})) line(date, values)
+  }
+
   async function loadJournal(requested = 1, erase = false) {
     if (clearing || saving) return
     const data = erase ? new FormData() : new FormData(filters)
@@ -646,6 +800,8 @@
       renderRanking('products', result.products || [], filters.elements.product_id)
       stats.querySelector('[data-breakdown]').hidden = !result.sources?.length
       renderStatistics(result.statistics)
+      renderTrend(result, data)
+      if (!editing) agenda()
       for (const row of result.rows) appendJournalRow(row)
       if (!watched.has(message.dataset.queuedEvent)) clearQueued()
       scheduleWatch()
@@ -761,7 +917,7 @@
       dirtyLabel.hidden = saved === snapshot()
     })
   }
-  const snapshot = () => JSON.stringify([visibility.map(input => input.type === 'checkbox' ? input.checked : input.value), status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
+  const snapshot = () => JSON.stringify([ ...extras.flatMap(row => row.captions.map(input => input.value)),visibility.map(input => input.type === 'checkbox' ? input.checked : input.value), status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
     ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
     schedule.checked, ...dayFields.map(field => field.value),
     customerStatus.checked, managerStatus.checked, ...managerFields.map(field => field.value),
@@ -786,6 +942,9 @@
     for (const row of extras) {
       row.required.disabled = !row.enabled.checked
       if (row.required.disabled) row.required.checked = false
+      if (row.captions.length) {
+        row.sample.querySelector('b').textContent = row.captions[locale.startsWith('ru') ? 0 : 1].value
+      }
       row.sample.hidden = !row.enabled.checked
       row.sample.querySelector('small').hidden = row.required.checked
       row.sample.style.order = row.sort.value
@@ -830,8 +989,8 @@
   }
 
   for (const row of extras) {
-    for (const control of [row.enabled, row.required, row.sort]) {
-      control.addEventListener(control === row.sort ? 'input' : 'change', () => {
+    for (const control of [row.enabled, row.required, row.sort, ...row.captions]) {
+      control.addEventListener(control === row.sort || row.captions.includes(control) ? 'input' : 'change', () => {
         render()
         dirtyLabel.hidden = saved === snapshot()
         message.hidden = true

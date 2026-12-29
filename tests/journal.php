@@ -76,6 +76,13 @@ verify($rank['products'][0]['conversion'] === 50.0 && $rank['products'][0]['reje
 $pair = $editor->journal(0, ['product_id'=>'111','source'=>'search'], false);
 verify($pair['total'] === 1 && $pair['sources'][0]['conversion'] === 100.0 && !$pair['rows'][0]['order_id'], 'combined filters respect order access');
 verify(!$editor->journal(0, ['to'=>'2001-01-01'], false)['products'], 'date range also restricts ranking');
+$today = $db->query("SELECT CURDATE() AS today, DATE_SUB(CURDATE(), INTERVAL 1 DAY) AS yesterday")->row;
+$filters = ['product_id'=>'111','source'=>'home','from'=>$today['today'],'to'=>$today['today']];
+$chart = $editor->journal(0, $filters, false);
+verify($chart['trend'][$today['today']]['conversion'] === 50.0 && $chart['previous']['last'] === $today['yesterday']
+	&& $chart['previous']['attempts'] === 0, 'chart excludes replay and email, compares equal calendar intervals');
+$csv = $editor->journal(0, $filters + ['export'=>'csv','result'=>'created'], false);
+verify(count($csv['events']) === 1 && !$csv['events'][0]['order_id'], 'CSV filters and access');
 $db->query("CREATE TRIGGER fail_journal BEFORE INSERT ON $table FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='private error'");
 try {
 	$s->privacyInstalled = false;

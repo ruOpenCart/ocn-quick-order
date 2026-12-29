@@ -62,8 +62,6 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			}
 		}
 		if ($from && $to && $from > $to) throw new \InvalidArgumentException();
-		if ($from) $where[] = "j.date_added >= '$from 00:00:00'";
-		if ($to) $where[] = "j.date_added <= '$to 23:59:59'";
 		$product = $filters['product_id'] ?? '';
 		if ($product !== '') {
 			if (!preg_match('/^[1-9]\d{0,9}$/D', $product) || (int)$product > 2147483647) throw new \InvalidArgumentException();
@@ -75,6 +73,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			if (!in_array($source, Visibility::SECTIONS, true)) throw new \InvalidArgumentException();
 			$where[] = "j.source='$source'";
 		}
+		$period = $where;
+		if ($from) $where[] = "j.date_added >= '$from 00:00:00'";
+		if ($to) $where[] = "j.date_added <= '$to 23:59:59'";
 		$result = $filters['result'] ?? '';
 		if ($result !== '' && !in_array($result, Journal::RESULTS, true)) throw new \InvalidArgumentException();
 		$page = $filters['page'] ?? '1';
@@ -84,9 +85,42 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$sql = implode(' AND ', $where);
 		// Keep the same store, dates, product and upper id on every page. Filtering the
 		// event list by a single outcome must not change the conversion denominator.
+		$export = ($filters['export'] ?? '') === 'csv';
+		if ($export) {
+			if ($result !== '') $sql .= " AND j.result='$result'";
+			$join = $orders ? ' LEFT JOIN ' . DB_PREFIX . 'order o ON o.order_id=j.order_id AND o.store_id=j.store_id' : '';
+			$order = $orders ? 'COALESCE(o.order_id,0)' : '0';
+			$events = $this->db->query("SELECT j.id,j.date_added,j.product_id,j.source,$order AS order_id,j.result,j.mail
+				FROM $table j$join WHERE $sql ORDER BY j.id DESC LIMIT 10001")->rows;
+			if (count($events) > 10000) return ['overflow' => true];
+			return ['events' => $events];
+		}
+		$daily = [];
+		foreach ($this->db->query("SELECT DATE(j.date_added) AS day_key,j.result,COUNT(*) AS total FROM $table j WHERE $sql
+			GROUP BY DATE(j.date_added),j.result ORDER BY day_key DESC")->rows as $item) {
+			$daily[$item['day_key']][$item['result']] = (int)$item['total'];
+		}
+		$trend = array_map([Journal::class, 'statistics'], $daily);
+		$previous = null;
+		if ($from && $to) {
+			$start = new \DateTimeImmutable($from, new \DateTimeZone('UTC'));
+			$end = new \DateTimeImmutable($to, new \DateTimeZone('UTC'));
+			$days = $start->diff($end)->days + 1;
+			$first = $start->modify("-$days days")->format('Y-m-d');
+			$last = $start->modify('-1 day')->format('Y-m-d');
+			if (strlen($first) === 10 && $first >= '1000-01-01') {
+				$base = implode(' AND ', $period);
+				$prior = [];
+				foreach ($this->db->query("SELECT j.result,COUNT(*) AS total FROM $table j WHERE $base AND j.id <= $through
+					AND j.date_added >= '$first 00:00:00' AND j.date_added < '$from 00:00:00' GROUP BY j.result")->rows as $g) {
+					$prior[$g['result']] = (int)$g['total'];
+				}
+				$previous = compact('first','last') + Journal::statistics($prior);
+			}
+		}
 		$counts = [];
-		foreach ($this->db->query("SELECT j.result, COUNT(*) AS total FROM $table j WHERE $sql GROUP BY j.result")->rows as $group) {
-			$counts[$group['result']] = (int)$group['total'];
+		foreach ($daily as $values) {
+			foreach ($values as $key => $value) $counts[$key] = ($counts[$key] ?? 0) + $value;
 		}
 		$statistics = Journal::statistics($counts);
 		$sources = $this->breakdown($sql, 'source');
@@ -100,7 +134,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$order = $orders ? 'COALESCE(o.order_id,0)' : '0';
 		$rows = $this->db->query("SELECT j.id,j.date_added,j.product_id,j.source,$order AS order_id,j.result,j.mail
 			FROM $table j$join WHERE $sql ORDER BY j.id DESC LIMIT $offset,20")->rows;
-		return compact('rows', 'page', 'pages', 'total', 'through', 'statistics', 'sources', 'products');
+		return compact('trend', 'previous', 'rows', 'page', 'pages', 'total', 'through', 'statistics', 'sources', 'products');
 	}
 
 	/** Only the original creation event may identify a manual notification target. */
@@ -268,6 +302,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	 */
 	public function uninstall(): void {
 		if ($this->purge()) {
+			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_call");
 			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_consent");
 			$this->db->query("DROP TABLE IF EXISTS `" . DB_PREFIX . "ocn_quick_order`");
 			$this->model_setting_setting->deleteSettingsByCode('ocn_quick_order_data');
@@ -275,6 +310,12 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	public function ensureTable(): void {
+		$this->db->query("CREATE TABLE IF NOT EXISTS " . DB_PREFIX . "ocn_quick_order_call (
+			store_id INT UNSIGNED NOT NULL, order_id INT UNSIGNED NOT NULL,
+			manager_id INT UNSIGNED NOT NULL, outcome VARCHAR(16) NOT NULL,
+			note TEXT NOT NULL, due_utc DATETIME NULL, revision INT UNSIGNED NOT NULL,
+			PRIMARY KEY (store_id,order_id), KEY agenda (store_id,due_utc)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 		Protection::install($this->db);
 		Journal::install($this->db);
 		$this->db->query("CREATE TABLE IF NOT EXISTS " . DB_PREFIX . "ocn_quick_order (
@@ -417,7 +458,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		if (!$schedule || ($schedule['enabled'] && empty(Fields::read($settings)['callback_time']['enabled']))) {
 			$errors['fields'] = $this->language->get('error_schedule');
 		}
-		if (Fields::read($settings) === null) $errors['fields'] = $this->language->get('error_fields');
+		if (Fields::read($settings) === null || Fields::custom($settings) === null) $errors['fields'] = $this->language->get('error_fields');
 		$choices = $this->choices($storeId);
 		foreach (['order_status_id', 'information_id'] as $key) {
 			$value = $settings['module_quick_order_' . $key] ?? 0;

@@ -13,8 +13,8 @@
   },
   "ocn": {
     "notice": {
-      "ru-ru": "Очистка диагностики удаляет только события заявок. Удаление модуля с включённой очисткой удалит отметки быстрых заказов и связи с согласиями во всех магазинах.",
-      "en-gb": "Clearing diagnostics removes only submission events. Uninstalling with cleanup enabled removes quick order badges and consent links across all stores."
+      "ru-ru": "Очистка диагностики удаляет только события заявок. Удаление модуля с включённой очисткой удалит отметки быстрых заказов, назначения, заметки, напоминания и связи с согласиями во всех магазинах.",
+      "en-gb": "Clearing diagnostics removes only submission events. Uninstalling with cleanup enabled removes quick order badges, assignments, notes, reminders and consent links across all stores."
     },
     "release": {
       "repository": "ruOpenCart/ocn-quick-order",

@@ -163,6 +163,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['visibility_sections'] = Visibility::SECTIONS;
 		$data['schedule'] = Schedule::read($settings) ?? Schedule::defaults();
 		$data['schedule_steps'] = Schedule::STEPS;
+		$data['custom_fields'] = Fields::custom($settings) ?? Fields::custom([]);
 		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
 		$data['protection'] = Protection::read($settings) ?? Protection::DEFAULTS;
 		// The Kit requires explicit risk acknowledgement on both restore paths.
@@ -183,6 +184,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['journal_clear_url'] = $this->user->hasPermission('modify', self::ROUTE)
 			? $this->url->link(self::ROUTE . '.clearJournal', $query, true) : '';
 		$data['journal_results'] = $this->journalResults();
+		$data['calls_url'] = $this->user->hasPermission('access', 'sale/order') && $this->user->hasPermission('modify', self::ROUTE)
+			? $this->url->link(self::ROUTE . '.calls', $query, true) : '';
 		$data['journal_days'] = Journal::days($settings) ?? Journal::DAYS;
 		$data['manager_templates'] = $settings['module_quick_order_manager_templates'] ?? [];
 		if ($data['manager_preview_url']) {
@@ -264,6 +267,25 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($json, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
+	public function calls(): void {
+		if (!$this->allowed(true)) return;
+		try {
+			$id = $this->storeId();
+			if ($id < 0 || !isset($this->request->get['store_id']) || !$this->user->hasPermission('access', 'sale/order')) {
+				throw new \InvalidArgumentException();
+			}
+			$this->load->model('setting/setting');
+			$zone = $this->model_setting_setting->getValue('config_timezone', $id) ?: $this->config->get('config_timezone') ?: 'UTC';
+			$this->load->model('extension/ocn_quick_order/calls');
+			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone));
+		} catch (\InvalidArgumentException $e) {
+			$json = ['error' => $this->language->get('error_call')];
+		} catch (\Throwable $e) {
+			$json = ['error' => $this->language->get('error_attempt_storage')];
+		}
+		$this->response->setOutput(json_encode($json, JSON_INVALID_UTF8_SUBSTITUTE));
+	}
+
 	public function clearJournal(): void {
 		$this->journalRequest(true);
 	}
@@ -313,6 +335,10 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				}
 			} else {
 				$json = $model->journal($id, $post, $this->user->hasPermission('access', 'sale/order'));
+				if (isset($json['events']) || isset($json['overflow'])) {
+					$this->response->setOutput(json_encode($json, JSON_INVALID_UTF8_SUBSTITUTE));
+					return;
+				}
 				$this->load->model('setting/setting');
 				$settings = $this->model_setting_setting->getSetting('module_quick_order', $id);
 				$json['days'] = Journal::days($settings) ?? Journal::DAYS;
@@ -482,6 +508,15 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$current = $this->model_setting_setting->getSetting('module_quick_order', $id);
 		$settings['module_quick_order_customer_status'] = $post['module_quick_order_customer_status']
 			?? $current['module_quick_order_customer_status'] ?? '0';
+		$custom = array_key_exists(Fields::CUSTOM, $post) ? $post : $current;
+		if (isset($post[Fields::CUSTOM]) && is_array($post[Fields::CUSTOM])) {
+			foreach ($post[Fields::CUSTOM] as $key => $row) {
+				foreach (['ru-ru','en-gb'] as $lang) {
+					if (is_string($row[$lang] ?? null)) $custom[Fields::CUSTOM][$key][$lang] = htmlspecialchars_decode($row[$lang], ENT_COMPAT);
+				}
+			}
+		}
+		$settings[Fields::CUSTOM] = Fields::custom($custom);
 		$settings[Visibility::KEY] = Visibility::read(array_key_exists(Visibility::KEY, $post) ? $post : $current);
 		$settings[Schedule::KEY] = Schedule::read(array_key_exists(Schedule::KEY, $post) ? $post : $current);
 		$settings[Appearance::LAYOUT_KEY] = Appearance::layout(array_key_exists(Appearance::LAYOUT_KEY, $post) ? $post : $current);

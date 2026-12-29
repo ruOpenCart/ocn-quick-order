@@ -56,3 +56,5 @@ $_['text_manager_body'] = "Quick order #{order_id}\n{name} · {telephone} · {em
 $_['text_choose_slot'] = 'Choose a callback time';
 $_['text_slot_help'] = 'Store time. We will try to call during your preferred interval.';
 $_['error_slot'] = 'This time is unavailable. Choose another interval or refresh the page.';
+
+$_['error_extra'] = 'Check this field. Use a single line up to 120 characters without angle brackets.';

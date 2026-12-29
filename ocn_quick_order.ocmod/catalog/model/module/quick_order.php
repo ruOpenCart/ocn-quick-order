@@ -81,7 +81,10 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		if (!isset($totals['sub_total'], $totals['total'])) throw new DomainException('checkout');
 
 		$fields = Fields::read($settings);
-		if ($fields === null) throw new DomainException('checkout');
+		$custom = Fields::custom($settings);
+		if ($fields === null || $custom === null) throw new DomainException('checkout');
+		$fields += $custom;
+		uasort($fields, static fn($a, $b) => $a['sort_order'] <=> $b['sort_order']);
 		$fields = array_filter($fields, static fn($field) => $field['enabled']);
 		$schedule = Schedule::read($settings);
 		if (!$schedule) throw new DomainException('checkout');
@@ -135,7 +138,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$data = [$id, $nonce, $context['store'], $this->customer->getId(), $context['info'],
 			$context['policy']['title'], $context['policy']['description'] ?? ''];
 		// Preserve existing 1.0.2 forms until the visible fields actually change.
-		if ($context['fields']) $data[] = array_map(static fn($field) => $field['required'], $context['fields']);
+		if ($context['fields']) $data[] = array_map(static fn($field) => isset($field['ru-ru']) ? $field : $field['required'], $context['fields']);
 		if ($context['schedule']) $data[] = [$context['schedule'], date_default_timezone_get()];
 		$rules = Visibility::read($context['settings']);
 		if ($rules !== Visibility::defaults()) $data[] = $rules;
@@ -161,6 +164,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		foreach ($context['fields'] as $key => $field) {
 			$fields[$key] = [
 				'required' => (bool)$field['required'],
+				'label' => $field[$context['code']] ?? $field['en-gb'] ?? '',
 				'value' => $key === 'email' && $logged ? html_entity_decode($this->customer->getEmail(), ENT_QUOTES, 'UTF-8') : ''
 			];
 		}
@@ -373,14 +377,14 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$value = is_string($raw) ? trim(htmlspecialchars_decode($raw, ENT_COMPAT)) : '';
 			$value = str_replace(["\r\n", "\r"], "\n", $value);
 			$invalid = !is_string($raw) || ($field['required'] && !preg_match('/\S/u', $value))
-				|| !mb_check_encoding($value, 'UTF-8') || mb_strlen($value, 'UTF-8') > Fields::LIMITS[$key]
+				|| !mb_check_encoding($value, 'UTF-8') || mb_strlen($value, 'UTF-8') > (Fields::LIMITS[$key] ?? 120)
 				|| preg_match('/[<>\x00-\x09\x0b-\x1f\x7f]/', $value)
 				|| ($key !== 'comment' && str_contains($value, "\n"));
 			if ($key === 'email' && $value !== '') {
 				$invalid = $invalid || !filter_var($value, FILTER_VALIDATE_EMAIL)
 					|| strlen(htmlspecialchars($value, ENT_COMPAT, 'UTF-8')) > Fields::LIMITS[$key];
 			}
-			if ($invalid) $errors[$key] = $this->language->get('error_' . $key);
+			if ($invalid) $errors[$key] = $this->language->get(isset(Fields::LIMITS[$key]) ? 'error_' . $key : 'error_extra');
 			$values[$key] = htmlspecialchars($value, ENT_COMPAT, 'UTF-8');
 		}
 		return [$values, $errors];
@@ -628,6 +632,12 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$orderComment = $comment;
 		foreach (['callback_time', 'comment'] as $key) {
 			if (($values[$key] ?? '') !== '') $orderComment .= "\n" . $this->language->get('entry_' . $key) . ' — ' . $values[$key];
+		}
+		foreach ($context['fields'] as $key => $field) {
+			if (isset($field['en-gb']) && ($values[$key] ?? '') !== '') {
+				$label = $field[$context['code']] ?? $field['en-gb'];
+				$orderComment .= "\n" . htmlspecialchars($label, ENT_COMPAT, 'UTF-8') . ' — ' . $values[$key];
+			}
 		}
 		$order = [
 			'subscription_id' => 0, 'invoice_prefix' => $this->config->get('config_invoice_prefix'),

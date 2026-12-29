@@ -55,7 +55,7 @@
       'callback_time': {label: entry_callback_time, type: 'text', autocomplete: 'off', size: 64, error: error_callback_time}
     } %}
     {% for key, field in fields %}
-      {% set input = inputs[key] %}
+      {% set input = inputs[key]|default({label: field.label|e, type: 'text', autocomplete: 'off', size: 120, error: error_extra}) %}
       <div>
         <label class="form-label" for="input-qo-{{ key }}">{{ input.label }}{% if not field.required %} <small>({{ text_optional }})</small>{% endif %}</label>
         {% if field.slots is defined %}
