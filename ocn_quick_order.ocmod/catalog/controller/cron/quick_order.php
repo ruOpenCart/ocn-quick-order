@@ -37,9 +37,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 						$email = $this->db->query("SELECT email FROM " . DB_PREFIX . "user WHERE user_id=$id AND status=1")->row['email'] ?? '';
 						return [(new Manager($this->registry))->reminder($order,$email,$text,$config) ? 'accepted' : 'failed',0];
 					}
-					$file = DIR_EXTENSION . 'ocn_notifications/system/library/queue.php';
-					if (!is_file($file) || !$this->db->query("SELECT 1 FROM " . DB_PREFIX . "extension WHERE type='module' AND extension='ocn_notifications' AND code='ocn_notifications'")->num_rows) return ['failed',0];
-					require_once $file;
+					if (!$this->db->query("SELECT 1 FROM " . DB_PREFIX . "extension WHERE type='module' AND extension='ocn_notifications' AND code='ocn_notifications'")->num_rows
+						|| !class_exists(Queue::class) || !class_exists(Telegram::class)) return ['failed',0];
 					$queue = new Queue($this->db);
 					$target = $queue->settings($store);
 					if (empty($target['enabled']) || empty($target['chat']) || empty($target['identity_hash'])) return ['failed',0];
