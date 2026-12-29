@@ -45,10 +45,75 @@
       list.append(li)
     }
   }
+  function customer(item) {
+    const link = dialog.querySelector('[data-ticket-url]')
+    if (link) {
+      link.hidden = true
+      link.value = ''
+      for (const button of dialog.querySelectorAll('[data-issue]')) button.onclick = () => {
+        const issue = button.dataset.issue
+        link.hidden = true
+        request(labels.calls, new URLSearchParams({order, desk:'1', issue}), data => {
+          const url = new URL(link.dataset.ticketUrl)
+          url.searchParams.set('purpose', issue)
+          url.hash = data.current.ticket
+          link.value = url.href
+          link.hidden = false
+          link.select()
+          history(data.current, data.managers)
+        })
+      }
+    }
+    const list = dialog.querySelector('[data-related]')
+    if (list) {
+      const phone = dialog.querySelector('[data-search-phone]')
+      phone.value = ''
+      const draw = current => {
+        list.replaceChildren()
+        for (const row of current.related || []) {
+          const li = document.createElement('li')
+          const anchor = document.createElement('a')
+          anchor.href = list.dataset.url + row.order_id
+          anchor.target = '_blank'
+          anchor.rel = 'noopener noreferrer'
+          anchor.textContent = ['#' + row.order_id, row.date_added, actions.get(row.outcome)].filter(Boolean).join(' · ')
+          li.append(anchor)
+          list.append(li)
+        }
+      }
+      draw(item)
+      dialog.querySelector('[data-find]').onclick = () => request(labels.calls,
+        new URLSearchParams({order, desk:'1', phone:phone.value}), data => draw(data.current))
+      phone.onkeydown = e => {
+        if (e.key === 'Enter') { e.preventDefault(); dialog.querySelector('[data-find]').click() }
+      }
+    }
+    const reply = dialog.querySelector('[data-reply]')
+    if (!reply) return
+    const text = dialog.querySelector('[data-text]')
+    reply.value = text.value = ''
+    const update = () => {
+      for (const chat of dialog.querySelectorAll('[data-chat]')) {
+        const dial = chat.dataset.chat
+        chat.hidden = !item[dial]
+        chat.removeAttribute('href')
+        if (!item[dial]) continue
+        chat.href = item[dial] + '?text=' + encodeURIComponent(text.value)
+        chat.onclick = e => {
+          if (busy) return e.preventDefault()
+          request(labels.calls, new URLSearchParams({order, desk:'1', dial}), r => history(r.current, r.managers))
+        }
+      }
+    }
+    text.oninput = update
+    reply.onchange = () => { text.value = reply.value.replaceAll('{order}', order); update() }
+    update()
+  }
   function edit(id, later = false) {
     request(labels.calls, new URLSearchParams({order:id, desk:'1'}), data => {
       const item = data.current
       order = id
+      customer(item)
       history(item, data.managers)
       dialog.querySelector('[data-phone]').hidden = !item.tel
       for (const link of dialog.querySelectorAll('[data-dial]')) {

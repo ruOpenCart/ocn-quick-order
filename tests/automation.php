@@ -114,3 +114,23 @@ for ($i=0;$i<2;$i++) {
 verify($db->query("SELECT * FROM oc_ocn_quick_order_call WHERE manager_id=2 AND order_id=44")->num_rows===1 &&
 	$db->query("SELECT * FROM oc_ocn_quick_order_activity WHERE order_id=44 AND action='transfer'")->num_rows===1,'one overdue transfer');
 verify(array_column($db->query("SELECT action FROM oc_ocn_quick_order_activity WHERE order_id=44 AND action IN ('normal','urgent')")->rows,'action')===['urgent'],'first matching priority once');
+
+$contact = Sales::settings(['profile'=>1,'confirm'=>1,'message'=>1]);
+$db->query("UPDATE oc_order SET telephone='+12025550100' WHERE order_id IN (43,44)");
+$card = $calls->agenda(0,$input+['dial'=>'wa','issue'=>'confirm'],$zone,1,0,$contact)['current'];
+verify(array_column($card['related'],'order_id')==[44,42] && $card['activity'][0]['action']==='wa','phone normalization and tenant isolation');
+$noop = static function(){ throw new RuntimeException(); };
+$token = Sales::issue($db,0,42,1,'confirm',$contact);
+foreach ([[1,$token,'confirm'],[0,$token,'reorder'],[0,$card['ticket'],'confirm']] as [$shop,$value,$kind]) {
+	try { Sales::redeem($db,$shop,$value,$kind,$contact,$noop); verify(false,'link scope'); }
+	catch (InvalidArgumentException) { verify(true,'wrong store, action or replaced token rejected'); }
+}
+verify(Sales::redeem($db,0,$token,'confirm',$contact,$noop)===42,'customer confirmation');
+try { Sales::redeem($db,0,$token,'confirm',$contact,$noop); verify(false,'replay'); }
+catch (InvalidArgumentException) { verify(true,'replay rejected'); }
+$token = Sales::issue($db,0,42,1,'reorder',$contact);
+try { Sales::redeem($db,0,$token,'reorder',$contact,$noop); } catch (RuntimeException) {}
+verify($db->query("SELECT 1 FROM oc_ocn_quick_order_link WHERE order_id=42")->num_rows===1,'failed cart preserves link');
+$db->query("UPDATE oc_ocn_quick_order_link SET expires=UTC_TIMESTAMP()-INTERVAL 1 MINUTE");
+try { Sales::redeem($db,0,$token,'reorder',$contact,$noop); verify(false,'expired'); }
+catch (InvalidArgumentException) { verify(true,'expiry enforced'); }

@@ -81,6 +81,10 @@ final class Workflow {
 
 	public static function install(object $db): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
+		$db->query("CREATE TABLE IF NOT EXISTS {$t}_link (
+			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,purpose VARCHAR(8) NOT NULL,
+			digest CHAR(64) NOT NULL,expires DATETIME NOT NULL,PRIMARY KEY(store_id,order_id,purpose),UNIQUE KEY token(digest),KEY expiry(expires)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 		$db->query("CREATE TABLE IF NOT EXISTS {$t}_activity (
 			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
 			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,actor INT UNSIGNED NOT NULL,

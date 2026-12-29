@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="{{ code|e }}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ sales_title }}</title>
+</head><body><main>
+<h1>{{ sales_title }}</h1>
+{% if result %}<p role="status">{{ result|e }}</p>{% else %}
+<p>{{ sales_help }}</p>
+<form method="post">
+<input type="hidden" name="csrf" value="{{ csrf|e }}">
+<input type="hidden" name="ticket">
+<button disabled>{{ purpose == 'confirm' ? sales_confirm : sales_reorder }}</button>
+</form>
+<script src="{{ base|e }}extension/ocn_quick_order/catalog/view/javascript/customer.js"></script>
+{% endif %}
+</main></body></html>

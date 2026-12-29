@@ -315,6 +315,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['back'] = $this->url->link(self::ROUTE,$base);
 		$data['work'] = $this->url->link(self::ROUTE . '.work',$base,true);
 		$data['calls'] = $this->url->link(self::ROUTE . '.calls',$base,true);
+		$data['order_url'] = $this->url->link('sale/order.info','user_token=' . $token . '&order_id=',true);
+		$shop = $id ? $this->model_setting_store->getStore($id)['url'] : HTTP_CATALOG;
+		$data['customer_url'] = rtrim($shop,'/') . '/index.php?route=' . self::ROUTE . '.customer';
 		$data['actor'] = (int)$this->user->getId();
 		$data['script'] = filemtime(dirname(__DIR__, 2) . '/view/javascript/desk.js');
 		$base .= '&priority=' . $data['priority'] . '&state=' . $data['state'] . '&manager=' . $data['manager'];

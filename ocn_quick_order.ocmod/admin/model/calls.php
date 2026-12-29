@@ -75,9 +75,29 @@ class Calls extends \Opencart\System\Engine\Model {
 					$current['tel'] = 'tel:' . $number;
 					if (filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) $current['sip'] = 'sip:' . $number . '@' . $domain;
 				}
+				if (!empty($sales['profile'])) {
+					$digits = ltrim($number,'+');
+					if (isset($post['phone'])) {
+						if (!is_string($post['phone'])) throw new \InvalidArgumentException();
+						$digits = preg_replace('/[+ ().-]/','',$post['phone']);
+						if (!preg_match('/^[0-9]{7,15}$/D',$digits)) throw new \InvalidArgumentException();
+					}
+					if (preg_match('/^[0-9]{7,15}$/D',$digits)) {
+						$current['related'] = $this->db->query("SELECT o.order_id,o.date_added,c.outcome FROM `$orders` o
+							LEFT JOIN $table c USING(store_id,order_id) WHERE o.store_id=$store
+							AND REGEXP_REPLACE(o.telephone,'[^0-9]','')='$digits' ORDER BY o.order_id DESC LIMIT 20")->rows;
+					}
+				}
+				if (!empty($sales['message']) && preg_match('/^\+[1-9][0-9]{6,14}$/D',$number)) {
+					$current['wa'] = 'https://wa.me/' . substr($number,1);
+					$current['tg'] = 'https://t.me/' . $number;
+				}
+				if (isset($post['issue'])) {
+					$current['ticket'] = Sales::issue($this->db,$store,$order,$actor,$post['issue'],$sales);
+				}
 				if (isset($post['dial'])) {
 					$mode = $post['dial'];
-					if (!in_array($mode, ['tel','sip'], true) || empty($current[$mode])) throw new \InvalidArgumentException();
+					if (!in_array($mode, ['tel','sip','wa','tg'], true) || empty($current[$mode])) throw new \InvalidArgumentException();
 					Workflow::record($this->db,$store,$order,$actor,$mode);
 				}
 				$current['activity'] = $this->db->query("SELECT actor,action,created FROM {$marks}_activity WHERE $key ORDER BY id DESC LIMIT 50")->rows;

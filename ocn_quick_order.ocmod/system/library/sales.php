@@ -83,6 +83,41 @@ final class Sales {
 		return $exclude && isset($on[$backup]) ? [$backup] : array_values($on);
 	}
 
+	public static function issue(object $db,int $store,int $order,int $actor,string $purpose,array $settings): string {
+		$t = DB_PREFIX . 'ocn_quick_order';
+		if (!in_array($purpose,['confirm','reorder'],true) || empty($settings[$purpose === 'confirm' ? 'confirm' : 'profile'])) throw new \InvalidArgumentException();
+		$token = bin2hex(random_bytes(32));
+		$digest = hash('sha256',$token);
+		$db->query("DELETE FROM {$t}_link WHERE expires<=UTC_TIMESTAMP() LIMIT 100");
+		$db->query("INSERT INTO {$t}_link SET store_id=$store,order_id=$order,purpose='$purpose',digest='$digest',expires=UTC_TIMESTAMP()+INTERVAL 30 MINUTE
+			ON DUPLICATE KEY UPDATE digest=VALUES(digest),expires=VALUES(expires)");
+		Workflow::record($db,$store,$order,$actor,'invite');
+		return $token;
+	}
+
+	public static function redeem(object $db,int $store,string $token,string $purpose,array $settings,callable $restore): int {
+		if (!in_array($purpose,['confirm','reorder'],true) || empty($settings[$purpose === 'confirm' ? 'confirm' : 'profile'])
+			|| !preg_match('/^[a-f0-9]{64}$/D',$token)) throw new \InvalidArgumentException();
+		$digest = hash('sha256',$token);
+		$t = DB_PREFIX . 'ocn_quick_order';
+		$o = DB_PREFIX . 'order';
+		$db->query('START TRANSACTION');
+		try {
+			$row = $db->query("SELECT order_id FROM {$t}_link JOIN `$o` USING(store_id,order_id) WHERE store_id=$store AND digest='$digest'
+				AND purpose='$purpose' AND expires>UTC_TIMESTAMP() AND order_status_id>0 FOR UPDATE")->row;
+			if (!$row) throw new \InvalidArgumentException();
+			$order = (int)$row['order_id'];
+			if ($purpose === 'reorder') $restore($order);
+			$db->query("DELETE FROM {$t}_link WHERE digest='$digest'");
+			Workflow::record($db,$store,$order,0,$purpose === 'confirm' ? 'confirmed' : 'reorder');
+			$db->query('COMMIT');
+			return $order;
+		} catch (\Throwable $e) {
+			$db->query('ROLLBACK');
+			throw $e;
+		}
+	}
+
 	public static function transfer(object $db,int $store,array $flow,\DateTimeImmutable $now): void {
 		$s = $flow['sales'];
 		$late = $s['late'];

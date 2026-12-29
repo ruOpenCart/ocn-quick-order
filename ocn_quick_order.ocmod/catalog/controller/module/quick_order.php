@@ -17,6 +17,44 @@ use Throwable;
 class QuickOrder extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_quick_order/module/quick_order';
 
+	public function customer(): void {
+		$this->response->addHeader('Cache-Control: no-store');
+		$this->response->addHeader('Referrer-Policy: no-referrer');
+		$this->response->addHeader('X-Frame-Options: DENY');
+		$this->response->addHeader("Content-Security-Policy: default-src 'none'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+		$route = 'extension/ocn_quick_order/module/quick_order';
+		$this->load->language($route);
+		$purpose = $this->request->get['purpose'] ?? '';
+		$data = ['purpose'=>$purpose === 'reorder' ? 'reorder' : 'confirm'];
+		if ($this->request->server['REQUEST_METHOD'] === 'POST') {
+			try {
+				$post = $this->request->post;
+				if (empty($this->session->data['qo_customer']) || !is_string($post['csrf'] ?? null)
+					|| !hash_equals($this->session->data['qo_customer'],$post['csrf'])) throw new DomainException();
+				$this->load->model($route);
+				$this->load->model('setting/setting');
+				$store = (int)$this->config->get('config_store_id');
+				$settings = $this->model_setting_setting->getSetting('module_quick_order',$store);
+				if (empty($settings['module_quick_order_status'])) throw new DomainException();
+				$sales = \Opencart\System\Library\Extension\OcnQuickOrder\Workflow::read($settings)['sales'];
+				\Opencart\System\Library\Extension\OcnQuickOrder\Sales::redeem($this->db,$store,$post['ticket'] ?? '',$purpose,$sales,
+					function(int $order) { $this->model_extension_ocn_quick_order_module_quick_order->restoreCart($order); });
+				unset($this->session->data['qo_customer']);
+				if ($purpose === 'reorder') {
+					$this->response->redirect($this->url->link('checkout/cart','language='.$this->config->get('config_language'),true));
+					return;
+				}
+				$data['result'] = $this->language->get('sales_success');
+			} catch (Throwable) {
+				$data['result'] = $this->language->get('sales_error');
+			}
+		} else {
+			$data['csrf'] = $this->session->data['qo_customer'] ??= bin2hex(random_bytes(24));
+		}
+		$data['base'] = $this->config->get('config_url');
+		$this->response->setOutput($this->load->view($route . '_customer',$data));
+	}
+
 	private function listSection(): string {
 		$section = $this->request->get['section'] ?? 'other';
 		if ($section === 'product' || !in_array($section, Visibility::SECTIONS, true)) throw new DomainException('checkout');

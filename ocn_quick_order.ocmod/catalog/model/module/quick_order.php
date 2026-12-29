@@ -300,6 +300,35 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	}
 
 	/** Only the current store, session and customer may supply cart lines. */
+	/** Only restore catalogue choices. Never copy personal text, files or old prices. */
+	public function restoreCart(int $order): void {
+		$p = DB_PREFIX;
+		$store = (int)$this->config->get('config_store_id');
+		$customer = (int)$this->customer->getId();
+		$session = $this->db->escape($this->session->getId());
+		if ($this->db->query("SELECT cart_id FROM {$p}cart WHERE store_id=$store AND customer_id=$customer AND session_id='$session' FOR UPDATE")->num_rows) throw new DomainException();
+		$products = $this->db->query("SELECT order_product_id,product_id,quantity FROM {$p}order_product WHERE order_id=$order LIMIT 51")->rows;
+		if (!$products || count($products)>50) throw new DomainException();
+		foreach ($products as $row) {
+			$id = (int)$row['product_id'];
+			$line = (int)$row['order_product_id'];
+			$options = [];
+			foreach ($this->db->query("SELECT product_option_id,product_option_value_id,type FROM {$p}order_option WHERE order_id=$order AND order_product_id=$line")->rows as $option) {
+				$key = (int)$option['product_option_id'];
+				$value = (int)$option['product_option_value_id'];
+				if (!$value || !in_array($option['type'],['select','radio','checkbox'],true)) throw new DomainException();
+				if ($option['type']==='checkbox') $options[$key][] = $value;
+				else $options[$key] = $value;
+			}
+			$this->cart->add($id,(int)$row['quantity'],$options);
+		}
+		$rows = $this->basket(true);
+		if (count($rows)!==count($products)) throw new DomainException();
+		$context = $this->context((int)$rows[0]['product_id'],'product');
+		$context['settings'][Workflow::RULES]['cart'] = 1;
+		$this->basketQuote($context,'reorder',$rows);
+	}
+
 	private function basket(bool $lock = false): array {
 		$store = (int)$this->config->get('config_store_id');
 		$customer = (int)$this->customer->getId();

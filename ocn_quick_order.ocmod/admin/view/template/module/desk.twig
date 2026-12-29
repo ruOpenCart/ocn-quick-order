@@ -137,10 +137,35 @@
           <a class="btn btn-outline-success" data-dial="sip">{{ desk_sip }}</a>
           <small class="d-block mt-1">{{ desk_dial_help }}</small>
         </div>
+        {% if sales.profile %}
+          <details class="mb-2"><summary>{{ sales_profile }}</summary>
+            <p class="small">{{ sales_related_help }}</p>
+            <div class="input-group"><input class="form-control" type="tel" data-search-phone aria-label="{{ sales_phone }}" placeholder="{{ sales_phone }}"/><button type="button" data-find class="btn btn-outline-primary">{{ sales_find }}</button></div>
+            <ul data-related data-url="{{ order_url|e }}"></ul>
+          </details>
+        {% endif %}
+        {% if sales.message %}
+          <details class="mb-2"><summary>{{ sales_message }}</summary>
+            <p class="small">{{ sales_message_help }}</p>
+            <select class="form-select mb-2" data-reply aria-label="{{ sales_templates }}"><option value="">—</option>{% for reply in sales.templates %}<option>{{ reply|e }}</option>{% endfor %}</select>
+            <textarea data-text class="form-control mb-2" aria-label="{{ sales_message }}" maxlength="500"></textarea>
+            <a class="btn btn-outline-success" target="_blank" rel="noopener noreferrer" data-chat="wa" hidden>WhatsApp</a>
+            <a class="btn btn-outline-primary" target="_blank" rel="noopener noreferrer" data-chat="tg" hidden>Telegram</a>
+          </details>
+        {% endif %}
+        {% if sales.profile or sales.confirm %}
+          <details class="mb-2"><summary>{{ sales_links }}</summary>
+            <p class="small">{{ sales_links_help }}</p>
+            {% if sales.confirm %}<button type="button" class="btn btn-outline-primary mb-2" data-issue="confirm">{{ sales_confirm }}</button>{% endif %}
+            {% if sales.profile %}<button type="button" class="btn btn-outline-primary mb-2" data-issue="reorder">{{ sales_reorder }}</button>{% endif %}
+            <input class="form-control" data-ticket-url="{{ customer_url|e }}" readonly aria-label="{{ sales_links }}" hidden/>
+          </details>
+        {% endif %}
         <details class="mb-2"><summary>{{ desk_history }}</summary><ol class="small" data-log></ol></details>
         <template data-actions>
           {% for name in ['open','missed','later','done','declined'] %}<span data-code="{{ name }}">{{ _context['text_call_' ~ name] }}</span>{% endfor %}
           {% for name in ['tel','sip','urgent','normal'] %}<span data-code="{{ name }}">{{ _context['desk_' ~ name] }}</span>{% endfor %}
+          {% for name in ['transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other'] %}<span data-code="{{ name }}">{{ _context['sales_' ~ name] }}</span>{% endfor %}
           <span data-code="owner">{{ desk_assign }}</span>
         </template>
         <label class="d-block mb-2">{{ text_call_owner }}<select name="manager" class="form-select">
