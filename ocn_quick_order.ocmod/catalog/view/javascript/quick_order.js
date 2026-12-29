@@ -108,7 +108,35 @@
       }
     }
 
+    const steps = form.dataset.steps === '1'
+    let stage = 1
+    function setStage(value) {
+      if (!steps) return
+      stage = value
+      for (const block of form.querySelectorAll('[data-stage]')) {
+        block.style.display = Number(block.dataset.stage) === stage ? '' : 'none'
+      }
+      form.querySelector('[data-next]').hidden = stage !== 1
+      form.querySelector('[data-back]').hidden = stage === 1
+      submit.hidden = stage === 1
+    }
+    if (steps) {
+      setStage(1)
+      form.querySelector('[data-back]').onclick = () => { setStage(1); reveal(contacts[0]) }
+      form.querySelector('[data-next]').onclick = () => {
+        for (const field of contacts.slice(0,2)) {
+          validateContact(field)
+          if (!field.validity.valid) {
+            feedback(field, field.dataset.ocnRequiredMessage)
+            return reveal(field)
+          }
+        }
+        setStage(2)
+        reveal(contacts.slice(2).find(input => !input.disabled) || agree)
+      }
+    }
     function reveal(target) {
+      if (steps && target.closest('[data-stage]')) setStage(Number(target.closest('[data-stage]').dataset.stage))
       target.focus({ preventScroll: true })
       target.scrollIntoView({ block: 'center' })
     }
@@ -215,6 +243,7 @@
       if (pending) return reveal(retry)
       if (!success.hidden) return success.focus()
       // Limits for a previous option must not prevent checking a different selection.
+      setStage(1)
       quantity.max = productMax
       quantity.value = sourceQty ? sourceQty.value : quantity.min
       edit.hidden = !!listForm || !choice()
@@ -301,6 +330,7 @@
     form.addEventListener('submit', event => {
       event.preventDefault()
       if (saving || pending || !success.hidden || !changed.hidden) return
+      if (steps && stage === 1) return form.querySelector('[data-next]').click()
       dependencies()
       contacts.forEach(validateContact)
       for (const field of [...contacts, agree]) {

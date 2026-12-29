@@ -945,7 +945,7 @@
       box.querySelector('[data-mask-box]').hidden = kind !== 'text'
       box.querySelector('[data-when-box]').hidden = !box.querySelector('[data-depends]').value
     }
-    box.addEventListener('change', update)
+    box.addEventListener('change', () => { update(); drawFields() })
     update()
   }
   for (const input of extended) input.addEventListener('input', () => {
@@ -983,6 +983,61 @@
       row.sample.querySelector('small').hidden = row.required.checked
       row.sample.style.order = row.sort.value
     }
+    drawFields()
+  }
+
+  function drawFields() {
+    const list = form.querySelector('[data-fields-order]')
+    if (!list) return
+    const rows = extras.filter(row => row.enabled.checked).sort((a,b) => Number(a.sort.value) - Number(b.sort.value))
+    list.replaceChildren()
+    let from = -1
+    function move(i, j) {
+      if (i < 0 || i === j || j < 0 || j >= rows.length) return
+      rows.splice(j, 0, rows.splice(i, 1)[0])
+      rows.forEach((row, index) => { row.sort.value = (index + 1) * 10 })
+      render()
+      dirtyLabel.hidden = saved === snapshot()
+      list.children[j]?.querySelector('button:not(:disabled)')?.focus()
+    }
+    rows.forEach((row, index) => {
+      const li = document.createElement('li')
+      li.className = 'd-flex align-items-center gap-2 border-bottom py-2'
+      li.draggable = true
+      const label = document.createElement('span')
+      label.className = 'me-auto text-break'
+      const field = row.sort.closest('[data-extra]')
+      const title = row.sample.querySelector('b')?.textContent || field.querySelector('legend').textContent.trim()
+      const kind = field.querySelector('[data-kind]')?.selectedOptions[0]?.textContent
+      label.textContent = '⠿  ' + title + (row.required.checked ? ' *' : '') + (kind ? ' · ' + kind : '')
+      li.append(label)
+      for (const delta of [-1,1]) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'btn btn-sm btn-outline-secondary'
+        button.textContent = delta < 0 ? '↑' : '↓'
+        button.setAttribute('aria-label', title + ' ' + button.textContent)
+        button.disabled = !rows[index + delta]
+        button.onclick = () => move(index, index + delta)
+        li.append(button)
+      }
+      li.ondragstart = e => { from = index; e.dataTransfer.setData('text/plain', String(index)) }
+      li.ondragover = e => { if (from >= 0) e.preventDefault() }
+      li.ondragend = () => { from = -1 }
+      li.ondrop = e => { e.preventDefault(); move(from, index) }
+      list.append(li)
+    })
+  }
+
+  for (const btn of form.querySelectorAll('[data-builder] [data-preset]')) btn.onclick = () => {
+    for (const row of extras) {
+      const key = row.sort.closest('[data-extra]').dataset.extra
+      if (key.startsWith('extra_')) continue
+      row.enabled.checked = btn.dataset.preset === 'extended' || (btn.dataset.preset === 'callback' && key === 'callback_time')
+      row.required.checked = btn.dataset.preset === 'callback' && key === 'callback_time'
+    }
+    render()
+    dirtyLabel.hidden = saved === snapshot()
   }
 
   function fieldError(field, error) {

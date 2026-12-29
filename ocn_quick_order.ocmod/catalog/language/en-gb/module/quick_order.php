@@ -60,3 +60,5 @@ $_['error_slot'] = 'This time is unavailable. Choose another interval or refresh
 $_['error_extra'] = 'Check this field. Use a single line up to 120 characters without angle brackets.';
 
 $_['text_metrics'] = 'Allow campaign tags to be stored and the order event sent to Yandex Metrica and Google Analytics (optional).';
+$_['step_next'] = 'Next · 1 of 2';
+$_['step_back'] = 'Back · 2 of 2';

@@ -116,6 +116,17 @@
             <p class="mb-1">{{ help_fields }}</p>
             <p class="form-text mb-0" id="help-field-sort">{{ help_field_sort }}</p>
           </div>
+          <fieldset class="quick_order-extra" data-builder>
+            <legend>{{ builder_title }}</legend>
+            <p class="form-text">{{ builder_help }}</p>
+            <div class="d-flex gap-2 flex-wrap mb-2">
+              {% for key in ['contact','callback','extended'] %}
+                <button type="button" class="btn btn-outline-primary" data-preset="{{ key }}">{{ _context['builder_' ~ key] }}</button>
+              {% endfor %}
+            </div>
+            {% if desk %}<label class="form-check form-switch"><input type="checkbox" class="form-check-input" data-flow name="module_quick_order_rules[steps]" {% if flow.steps %}checked{% endif %}/> {{ builder_steps }}</label>{% endif %}
+            <ol class="list-unstyled mb-0" data-fields-order></ol>
+          </fieldset>
           <div class="alert alert-danger mb-0" role="alert" id="error-fields" tabindex="-1" data-error="{{ error_fields|e }}" hidden></div>
           {% for key in ['email', 'comment', 'callback_time'] %}
             {% set field = fields[key] %}
