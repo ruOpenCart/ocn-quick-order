@@ -151,6 +151,14 @@
           <a class="btn btn-outline-success" data-dial="sip">{{ desk_sip }}</a>
           <small class="d-block mt-1">{{ desk_dial_help }}</small>
         </div>
+        {% if can_edit_order %}
+          <details class="mb-2"><summary>{{ service_editor }}</summary>
+            <ul data-order-lines></ul>
+            <p class="small">{{ service_edit_help }}</p>
+            <a class="btn btn-outline-primary" target="_blank" rel="noopener noreferrer" data-modify="{{ order_url|e }}">{{ service_edit }}</a>
+          </details>
+        {% endif %}
+        {% if sales.checkout %}<a hidden data-destination="{{ order_url|e }}" target="_blank" rel="noopener noreferrer">{{ service_destination }}</a>{% endif %}
         {% if sales.profile %}
           <details class="mb-2"><summary>{{ sales_profile }}</summary>
             <p class="small">{{ sales_related_help }}</p>
@@ -167,11 +175,12 @@
             <a class="btn btn-outline-primary" target="_blank" rel="noopener noreferrer" data-chat="tg" hidden>Telegram</a>
           </details>
         {% endif %}
-        {% if sales.profile or sales.confirm %}
+        {% if sales.profile or sales.confirm or sales.checkout %}
           <details class="mb-2"><summary>{{ sales_links }}</summary>
             <p class="small">{{ sales_links_help }}</p>
             {% if sales.confirm %}<button type="button" class="btn btn-outline-primary mb-2" data-issue="confirm">{{ sales_confirm }}</button>{% endif %}
             {% if sales.profile %}<button type="button" class="btn btn-outline-primary mb-2" data-issue="reorder">{{ sales_reorder }}</button>{% endif %}
+            {% if sales.checkout %}<button type="button" class="btn btn-outline-primary mb-2" data-issue="checkout">{{ service_checkout }}</button><p class="small">{{ service_checkout_help }}</p>{% endif %}
             <input class="form-control" data-ticket-url="{{ customer_url|e }}" readonly aria-label="{{ sales_links }}" hidden/>
           </details>
         {% endif %}
@@ -180,6 +189,7 @@
           {% for name in ['open','missed','later','done','declined'] %}<span data-code="{{ name }}">{{ _context['text_call_' ~ name] }}</span>{% endfor %}
           {% for name in ['tel','sip','urgent','normal'] %}<span data-code="{{ name }}">{{ _context['desk_' ~ name] }}</span>{% endfor %}
           {% for name in ['transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other'] %}<span data-code="{{ name }}">{{ _context['sales_' ~ name] }}</span>{% endfor %}
+          {% for name in ['checkout','cancelled','rescheduled','synced','crm_sync','escalate','follow'] %}<span data-code="{{ name }}">{{ _context['service_' ~ name] }}</span>{% endfor %}
           <span data-code="owner">{{ desk_assign }}</span>
         </template>
         <label class="d-block mb-2">{{ text_call_owner }}<select name="manager" class="form-select">

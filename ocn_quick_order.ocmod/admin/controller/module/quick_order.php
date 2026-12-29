@@ -27,6 +27,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	private const SETUP = ['legacy_kinds' => [self::HISTORY_KIND]];
 	// Install and editor setup share this list so existing stores acquire new events after a file update.
 	private const EVENTS = [
+		'ocn_quick_order_account' => ['catalog/view/account/order_list/before','extension/ocn_quick_order/event/service.account'],
+		'ocn_quick_order_handoff' => ['catalog/model/checkout/order.addOrder/after','extension/ocn_quick_order/event/service.link'],
 		'ocn_quick_order_desk' => ['admin/view/common/column_left/before','extension/ocn_quick_order/event/order.menu'],
 		'ocn_quick_order_lists' => ['catalog/controller/common/header/after', 'extension/ocn_quick_order/event/button.listing'],
 		'ocn_quick_order_assets' => ['catalog/controller/product/product/before', 'extension/ocn_quick_order/event/button.assets'],
@@ -301,6 +303,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$sales = $this->workflow($id)['sales'];
 			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
 			$data['sales'] = $sales;
+			$data['can_edit_order'] = $sales['editor'] && $this->user->hasPermission('modify','sale/order');
 			if ($sales['monitor']) {
 				$this->load->model('setting/cron');
 				$data['timer'] = $this->model_setting_cron->getCronByCode('ocn_quick_order');
@@ -427,6 +430,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$zone = $this->model_setting_setting->getValue('config_timezone', $id) ?: $this->config->get('config_timezone') ?: 'UTC';
 			$this->load->model('extension/ocn_quick_order/calls');
 			$flow = $this->workflow($id);
+			if (($this->request->post['issue'] ?? '') === 'checkout' && !$this->user->hasPermission('modify','sale/order')) throw new \InvalidArgumentException();
+			$flow['sales']['editor'] = $flow['sales']['editor'] && $this->user->hasPermission('modify','sale/order');
+			$flow['sales']['callback'] = (int)$this->model_setting_setting->getValue('module_quick_order_order_status_id',$id);
 			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone), (int)$this->user->getId(),$flow['repeat'],$flow['sales']);
 		} catch (\InvalidArgumentException $e) {
 			$json = ['error' => $this->language->get('error_call')];
@@ -689,6 +695,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 						}
 					}
 					$sales = Sales::settings($draftSales);
+					if ($sales['sequence'] && !isset(Workflow::managers($this->db)[$sales['supervisor']])) throw new \InvalidArgumentException();
 					if ($sales['shifts']) {
 						if (!$flow['assign'] || !$sales['roster']) throw new \InvalidArgumentException();
 						$roster = array_column($sales['roster'],'id');

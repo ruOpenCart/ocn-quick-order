@@ -233,10 +233,22 @@
             <fieldset class="quick_order-extra">
               <legend>{{ sales_title }}</legend>
               <div class="row g-2">
-                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor'] %}
-                  <div class="col-md-6"><label class="form-check form-switch"><input class="form-check-input" data-flow type="checkbox" name="{{ prefix }}[{{ feature }}]" {% if sales[feature] %}checked{% endif %}/> {{ _context['sales_' ~ feature] }}</label></div>
+                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor','editor','checkout','account','sequence','api','dashboard'] %}
+                  <div class="col-md-6"><label class="form-check form-switch"><input class="form-check-input" data-flow type="checkbox" name="{{ prefix }}[{{ feature }}]" {% if sales[feature] %}checked{% endif %}/> {{ _context['sales_' ~ feature]|default(_context['service_' ~ feature]) }}</label></div>
                 {% endfor %}
               </div>
+              <p class="form-text">{{ service_help }}</p>
+              <details class="mt-3"><summary>{{ service_sequence }}</summary>
+                <div class="row g-2">
+                  {% for key in ['follow','escalate'] %}
+                    <label class="col-md-4">{{ _context['service_' ~ key] }}<input class="form-control" data-flow type="number" min="1" max="10080" name="{{ prefix }}[{{ key }}]" value="{{ sales[key] }}"/></label>
+                  {% endfor %}
+                  <label class="col-md-4">{{ service_supervisor }}<select data-flow class="form-select" name="{{ prefix }}[supervisor]"><option value="0">—</option>
+                    {% for id,name in pool %}<option value="{{ id }}" {% if id == sales.supervisor %}selected{% endif %}>{{ name|e }}</option>{% endfor %}
+                  </select></label>
+                </div>
+                <p class="form-text">{{ service_sequence_help }}</p>
+              </details>
               <details class="mt-3"><summary>{{ sales_shifts }}</summary>
                 <p class="form-text">{{ sales_shift_help }}</p>
                 <label>{{ sales_late }}<input class="form-control" type="number" data-flow name="{{ prefix }}[late]" value="{{ sales.late }}" min="0" max="10080"/></label>

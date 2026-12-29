@@ -3,7 +3,7 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 final class Sales {
 	public const KEY = 'module_quick_order_sales';
-	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor'];
+	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','checkout','account','sequence','api','dashboard'];
 	public const REASONS = ['price','delivery','changed','other'];
 	public const CONDITIONS = ['total','product','category','time','outcome'];
 	public const EVENTS = ['created','open','later','missed','done','declined'];
@@ -17,6 +17,10 @@ final class Sales {
 			$data[$key] = (int)$value;
 		}
 		$data['late'] = self::number($raw['late'] ?? 0,10080);
+		foreach (['follow'=>30,'escalate'=>120,'supervisor'=>0] as $key=>$default) {
+			$data[$key] = self::number($raw[$key] ?? $default,$key === 'supervisor' ? 999999999 : 10080);
+		}
+		if ($data['sequence'] && (!$data['supervisor'] || !$data['follow'] || $data['escalate'] <= $data['follow'])) throw new \InvalidArgumentException();
 		foreach (['roster','rules','templates'] as $name) {
 			$rows = $raw[$name] ?? [];
 			if (!is_array($rows) || count($rows)>($name==='templates' ? 3 : 12)) throw new \InvalidArgumentException();
@@ -85,7 +89,7 @@ final class Sales {
 
 	public static function issue(object $db,int $store,int $order,int $actor,string $purpose,array $settings): string {
 		$t = DB_PREFIX . 'ocn_quick_order';
-		if (!in_array($purpose,['confirm','reorder'],true) || empty($settings[$purpose === 'confirm' ? 'confirm' : 'profile'])) throw new \InvalidArgumentException();
+		if (!in_array($purpose,['confirm','reorder','checkout'],true) || empty($settings[$purpose === 'reorder' ? 'profile' : $purpose])) throw new \InvalidArgumentException();
 		$token = bin2hex(random_bytes(32));
 		$digest = hash('sha256',$token);
 		$db->query("DELETE FROM {$t}_link WHERE expires<=UTC_TIMESTAMP() LIMIT 100");
@@ -96,7 +100,7 @@ final class Sales {
 	}
 
 	public static function redeem(object $db,int $store,string $token,string $purpose,array $settings,callable $restore, int $expectedOrder): int {
-		if (!in_array($purpose,['confirm','reorder'],true) || empty($settings[$purpose === 'confirm' ? 'confirm' : 'profile'])
+		if (!in_array($purpose,['confirm','reorder','checkout'],true) || empty($settings[$purpose === 'reorder' ? 'profile' : $purpose])
 			|| !preg_match('/^[a-f0-9]{64}$/D',$token)) throw new \InvalidArgumentException();
 		$digest = hash('sha256',$token);
 		$t = DB_PREFIX . 'ocn_quick_order';
@@ -107,9 +111,9 @@ final class Sales {
 				AND purpose='$purpose' AND expires>UTC_TIMESTAMP() AND order_status_id>0 FOR UPDATE")->row;
 			if (!$row || (int)$row['order_id']!==$expectedOrder) throw new \InvalidArgumentException();
 			$order = (int)$row['order_id'];
-			if ($purpose === 'reorder') $restore($order);
+			if ($purpose !== 'confirm') $restore($order);
 			$db->query("DELETE FROM {$t}_link WHERE digest='$digest'");
-			Workflow::record($db,$store,$order,0,$purpose === 'confirm' ? 'confirmed' : 'reorder');
+			Workflow::record($db,$store,$order,0,$purpose === 'confirm' ? 'confirmed' : $purpose);
 			$db->query('COMMIT');
 			return $order;
 		} catch (\Throwable $e) {

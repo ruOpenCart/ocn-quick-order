@@ -1,0 +1,24 @@
+<section class="card p-3 mb-3">
+  <h2>{{ labels.title }}</h2>
+  {% if flash %}<p role="status">{{ labels[flash] }}</p>{% endif %}
+  {% for row in rows %}
+    <div class="border-top py-2">
+      <strong>#{{ row.order_id }}</strong> · {{ labels[row.outcome|default('open')] }} {{ row.due|e }}
+      {% if row.editable %}
+        <form method="post" action="{{ url }}" class="mt-2">
+          <input type="hidden" name="csrf" value="{{ csrf|e }}">
+          <input type="hidden" name="order" value="{{ row.order_id }}">
+          <input type="hidden" name="revision" value="{{ row.revision|default(0) }}">
+          {% if slots %}
+            <label>{{ labels.move }} <select class="form-select" name="slot">{% for timestamp,label in slots %}<option value="{{ timestamp }}">{{ label|e }}</option>{% endfor %}</select></label>
+            <button class="btn btn-primary" name="action" value="move">{{ labels.move }}</button>
+          {% endif %}
+          <details class="mt-2"><summary>{{ labels.cancel }}</summary>
+            <label><input type="checkbox" name="ack" value="1"> {{ labels.ack }}</label>
+            <button class="btn btn-outline-danger" name="action" value="cancel">{{ labels.cancel }}</button>
+          </details>
+        </form>
+      {% endif %}
+    </div>
+  {% endfor %}
+</section>

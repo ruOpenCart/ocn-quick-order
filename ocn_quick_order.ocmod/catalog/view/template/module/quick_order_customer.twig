@@ -5,11 +5,12 @@
 </head><body><main>
 <h1>{{ sales_title }} #{{ order_id }}</h1>
 {% if result %}<p role="status">{{ result|e }}</p>{% else %}
-<p>{{ sales_help }}</p>
+<p>{{ purpose == 'checkout' ? service_warning : sales_help }}</p>
 <form method="post">
 <input type="hidden" name="csrf" value="{{ csrf|e }}">
 <input type="hidden" name="ticket">
-<button disabled>{{ purpose == 'confirm' ? sales_confirm : sales_reorder }}</button>
+{% if purpose == 'checkout' %}<p><label><input type="checkbox" name="accept" value="1" required> {{ service_accept }}</label></p>{% endif %}
+<button disabled>{{ purpose == 'checkout' ? service_continue : (purpose == 'confirm' ? sales_confirm : sales_reorder) }}</button>
 </form>
 <script src="{{ base|e }}extension/ocn_quick_order/catalog/view/javascript/customer.js"></script>
 {% endif %}

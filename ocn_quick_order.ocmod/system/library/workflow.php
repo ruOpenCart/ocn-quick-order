@@ -2,6 +2,7 @@
 namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 require_once __DIR__ . '/sales.php';
+require_once __DIR__ . '/service.php';
 
 final class Workflow {
 	public const KEY = 'module_quick_order_flow';
@@ -81,6 +82,10 @@ final class Workflow {
 
 	public static function install(object $db): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
+		$db->query("CREATE TABLE IF NOT EXISTS {$t}_handoff (
+			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,checkout_id INT UNSIGNED NULL,
+			created DATETIME NOT NULL,PRIMARY KEY(store_id,order_id),UNIQUE KEY destination(store_id,checkout_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 		$db->query("CREATE TABLE IF NOT EXISTS {$t}_link (
 			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,purpose VARCHAR(8) NOT NULL,
 			digest CHAR(64) NOT NULL,expires DATETIME NOT NULL,PRIMARY KEY(store_id,order_id,purpose),UNIQUE KEY token(digest),KEY expiry(expires)
@@ -106,7 +111,7 @@ final class Workflow {
 	}
 
 	public static function record(object $db, int $store, int $order, int $actor, string $action): void {
-		if (!in_array($action, ['owner','open','done','declined','later','missed','urgent','normal','tel','sip','transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other'], true)) {
+		if (!in_array($action, ['owner','open','done','declined','later','missed','urgent','normal','tel','sip','transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other','checkout','cancelled','rescheduled','synced','crm_sync','escalate','follow'], true)) {
 			throw new \InvalidArgumentException();
 		}
 		$table = DB_PREFIX . 'ocn_quick_order_activity';

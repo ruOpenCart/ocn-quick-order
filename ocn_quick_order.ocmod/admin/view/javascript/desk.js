@@ -47,6 +47,22 @@
     }
   }
   function customer(item) {
+    const modify = dialog.querySelector('[data-modify]')
+    if (modify) {
+      modify.href = modify.dataset.modify + order + '#order-product'
+      const lines = dialog.querySelector('[data-order-lines]')
+      lines.replaceChildren()
+      for (const line of item.lines || []) {
+        const li = document.createElement('li')
+        li.textContent = line.name + ' × ' + line.quantity
+        lines.append(li)
+      }
+    }
+    const destination = dialog.querySelector('[data-destination]')
+    if (destination) {
+      destination.hidden = !item.checkout_id
+      destination.href = destination.dataset.destination + item.checkout_id
+    }
     const link = dialog.querySelector('[data-ticket-url]')
     if (link) {
       link.hidden = true

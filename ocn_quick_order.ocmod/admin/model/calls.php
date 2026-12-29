@@ -68,6 +68,12 @@ class Calls extends \Opencart\System\Engine\Model {
 			}
 			$current = $this->db->query("SELECT * FROM $table WHERE $key")->row;
 			if (isset($post['desk'])) {
+				if (!empty($sales['editor'])) {
+					$current['lines'] = $this->db->query("SELECT name,quantity FROM " . DB_PREFIX . "order_product WHERE order_id=$order ORDER BY order_product_id LIMIT 50")->rows;
+				}
+				if (!empty($sales['checkout'])) {
+					$current['checkout_id'] = (int)($this->db->query("SELECT checkout_id FROM {$marks}_handoff WHERE $key")->row['checkout_id'] ?? 0);
+				}
 				$number = (string)($this->db->query("SELECT telephone FROM `$orders` WHERE $key")->row['telephone'] ?? '');
 				$number = preg_replace('/[ ().-]/', '', $number);
 				$domain = (string)getenv('OCN_QO_SIP_DOMAIN_' . $store, true);
@@ -93,6 +99,9 @@ class Calls extends \Opencart\System\Engine\Model {
 					$current['tg'] = 'https://t.me/' . $number;
 				}
 				if (isset($post['issue'])) {
+					if ($post['issue'] === 'checkout') {
+						\Opencart\System\Library\Extension\OcnQuickOrder\Service::pending($this->db,$store,$order,$sales['callback']);
+					}
 					$current['ticket'] = Sales::issue($this->db,$store,$order,$actor,$post['issue'],$sales);
 				}
 				if (isset($post['dial'])) {

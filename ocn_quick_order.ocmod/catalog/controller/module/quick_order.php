@@ -3,6 +3,8 @@ namespace Opencart\Catalog\Controller\Extension\OcnQuickOrder\Module;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use DomainException;
+use Opencart\System\Library\Extension\OcnQuickOrder\{Service, Workflow};
+require_once dirname(__DIR__, 3) . '/system/library/workflow.php';
 use Opencart\System\Library\Extension\OcnQuickOrder\ProductError;
 use Throwable;
 
@@ -17,6 +19,49 @@ use Throwable;
 class QuickOrder extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_quick_order/module/quick_order';
 
+	public function manage(): void {
+		$this->response->addHeader('Cache-Control: no-store');
+		$post = $this->request->post;
+		$id = (int)$this->customer->getId();
+		if (!$id || !$this->customer->isLogged() || $this->request->server['REQUEST_METHOD']!=='POST'
+			|| empty($this->session->data['qo_account']) || !is_string($post['csrf'] ?? null)
+			|| !hash_equals($this->session->data['qo_account'],$post['csrf'])) {
+			$this->response->addHeader('HTTP/1.1 403 Forbidden');
+			$this->response->setOutput('Forbidden');
+			return;
+		}
+		unset($this->session->data['qo_account']);
+		$store = (int)$this->config->get('config_store_id');
+		$this->load->model('setting/setting');
+		$settings = $this->model_setting_setting->getSetting('module_quick_order',$store);
+		$this->db->query('START TRANSACTION');
+		try {
+			if (empty($settings['module_quick_order_status']) || !Workflow::read($settings)['sales']['account']) throw new DomainException();
+			$order = (int)($post['order'] ?? 0);
+			$row = Service::pending($this->db,$store,$order,(int)$settings['module_quick_order_order_status_id'],$id);
+			$revision = (int)$row['revision'];
+			if ((string)$revision!==($post['revision'] ?? null)) throw new DomainException();
+			if (($post['action'] ?? '')==='cancel' && ($post['ack'] ?? '')==='1') {
+				$this->load->model('checkout/order');
+				Service::close($this->db,$this->config,$this->model_checkout_order,$store,$order,$revision,false);
+				$action = 'cancelled';
+			} elseif (($post['action'] ?? '')==='move') {
+				$now = new \DateTimeImmutable('now',new \DateTimeZone($this->config->get('config_timezone') ?: 'UTC'));
+				$slot = $post['slot'] ?? '';
+				if (!is_string($slot) || !isset(Service::slots($settings,$now)[$slot])) throw new DomainException();
+				Service::change($this->db,$store,$order,$revision,'later',(int)$slot);
+				$action = 'rescheduled';
+			} else throw new DomainException();
+			Workflow::record($this->db,$store,$order,0,$action);
+			$this->db->query('COMMIT');
+			$this->session->data['qo_flash']='saved';
+		} catch (Throwable) {
+			$this->db->query('ROLLBACK');
+			$this->session->data['qo_flash']='error';
+		}
+		$this->response->redirect($this->url->link('account/order','language='.$this->config->get('config_language').'&customer_token='.$this->session->data['customer_token'],true));
+	}
+
 	public function customer(): void {
 		$this->response->addHeader('Cache-Control: no-store');
 		$this->response->addHeader('Referrer-Policy: no-referrer');
@@ -26,7 +71,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->load->language($route);
 		$purpose = $this->request->get['purpose'] ?? '';
 		$orderId = (int)($this->request->get['order'] ?? 0);
-		$data = ['order_id'=>$orderId,'code'=>$this->config->get('config_language'),'purpose'=>$purpose === 'reorder' ? 'reorder' : 'confirm'];
+		$data = ['order_id'=>$orderId,'code'=>$this->config->get('config_language'),'purpose'=>in_array($purpose,['checkout','reorder'],true) ? $purpose : 'confirm'];
 		if ($this->request->server['REQUEST_METHOD'] === 'POST') {
 			try {
 				$post = $this->request->post;
@@ -39,8 +84,26 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				if (empty($settings['module_quick_order_status'])) throw new DomainException();
 				$sales = \Opencart\System\Library\Extension\OcnQuickOrder\Workflow::read($settings)['sales'];
 				\Opencart\System\Library\Extension\OcnQuickOrder\Sales::redeem($this->db,$store,$post['ticket'] ?? '',$purpose,$sales,
-					function(int $order) { $this->model_extension_ocn_quick_order_module_quick_order->restoreCart($order); },$orderId);
+					function(int $order) use ($purpose,$post,$store,$settings) {
+						if ($purpose==='checkout') {
+							if (($post['accept'] ?? '')!=='1' || !empty($this->session->data['order_id'])) throw new DomainException();
+							$row = Service::pending($this->db,$store,$order,(int)$settings['module_quick_order_order_status_id']);
+							if ($row['customer_id'] && (int)$row['customer_id']!==(int)$this->customer->getId()) throw new DomainException();
+						}
+						$this->model_extension_ocn_quick_order_module_quick_order->restoreCart($order);
+						if ($purpose==='checkout') {
+							$this->load->model('checkout/order');
+							Service::close($this->db,$this->config,$this->model_checkout_order,$store,$order,(int)$row['revision'],true);
+						}
+					},$orderId);
 				unset($this->session->data['qo_customer']);
+				if ($purpose==='checkout') {
+					$this->session->data['qo_handoff'] = ['store'=>$store,'order'=>$orderId,'until'=>time()+3600,
+						'items'=>array_map('intval',array_column($this->cart->getProducts(),'cart_id'))];
+					unset($this->session->data['payment_methods'],$this->session->data['shipping_methods']);
+					$this->response->redirect($this->url->link('checkout/checkout','language='.$this->config->get('config_language'),true));
+					return;
+				}
 				if ($purpose === 'reorder') {
 					$this->response->redirect($this->url->link('checkout/cart','language='.$this->config->get('config_language'),true));
 					return;

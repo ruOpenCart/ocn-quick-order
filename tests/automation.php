@@ -1,6 +1,6 @@
 <?php
 // Run through manager.php --protection on its disposable database only.
-use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow,Fields,Jobs,Sales};
+use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow,Fields,Jobs,Sales,Service};
 require "$package/system/library/jobs.php";
 require "$package/admin/model/desk.php";
 $db->query("ALTER TABLE oc_order ADD total DECIMAL(12,4) DEFAULT 100, ADD currency_value DECIMAL(12,4) DEFAULT 2,
@@ -161,3 +161,5 @@ $start = microtime(true);
 $deep = $editor->journal(8,['page'=>'500'],true);
 verify($deep['total']===10000 && count($deep['rows'])===20 && $deep['rows'][0]['id']-$deep['rows'][19]['id']===19,
 	'10000 events, page 500, ' . round(1000*(microtime(true)-$start)) . ' ms');
+
+require __DIR__ . '/service.php';
