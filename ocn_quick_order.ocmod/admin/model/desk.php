@@ -43,7 +43,23 @@ class Desk extends \Opencart\System\Engine\Model {
 			default => throw new \InvalidArgumentException()
 		};
 		$paid = implode(',', array_filter(array_map('intval', $completed))) ?: '-1';
-		$stats = $this->db->query("SELECT COALESCE(c.manager_id,0) AS owner,o.currency_code,COUNT(*) AS orders,
+		$extra = '';
+		$reasons = [];
+		$t = DB_PREFIX . 'ocn_quick_order_activity';
+		if (!empty($sales['report'])) {
+			$extra = "SUM(c.manager_id>0) AS assigned,COUNT(f.first_action) AS handled,
+				SUM(c.outcome='done') AS finished,SUM(c.outcome='declined') AS declined,
+				SUM(EXISTS(SELECT 1 FROM $t h WHERE h.store_id=o.store_id AND h.order_id=o.order_id AND h.action='confirmed')) AS confirmed,
+				ROUND(AVG(TIMESTAMPDIFF(SECOND,f.created,(SELECT MIN(h.created) FROM $t h
+					WHERE h.store_id=o.store_id AND h.order_id=o.order_id AND h.action IN ('tel','sip','wa','tg'))))/60,1) AS contact,";
+			// Only a reason recorded after the latest decline belongs to the current outcome.
+			$reasons = $this->db->query("SELECT COALESCE((SELECT r.action FROM $t r
+				WHERE r.store_id=o.store_id AND r.order_id=o.order_id AND r.action IN ('price','delivery','changed','other')
+				AND r.id>(SELECT MAX(h.id) FROM $t h WHERE h.store_id=o.store_id AND h.order_id=o.order_id AND h.action='declined')
+				ORDER BY r.id DESC LIMIT 1),'unspecified') AS reason,COUNT(*) AS n
+				$sql AND c.outcome='declined' GROUP BY reason")->rows;
+		}
+		$stats = $this->db->query("SELECT COALESCE(c.manager_id,0) AS owner,o.currency_code,COUNT(*) AS orders,$extra
 			SUM(o.order_status_id IN ($paid)) AS paid,
 			SUM(IF(o.order_status_id IN ($paid),ROUND(o.total*o.currency_value,4),0)) AS revenue,
 			ROUND(AVG(TIMESTAMPDIFF(SECOND,f.created,f.first_action))/60,1) AS minutes
@@ -64,13 +80,27 @@ class Desk extends \Opencart\System\Engine\Model {
 			$row['tags'] = json_decode($row['utm'] ?? '', true) ?: [];
 		}
 		$table = DB_PREFIX . 'ocn_quick_order_job';
+		$health = [];
+		if (!empty($sales['monitor'])) {
+			$health = $this->db->query("SELECT COUNT(*) AS queued,
+				COALESCE(SUM(state='sending' AND updated<UTC_TIMESTAMP()-INTERVAL 30 MINUTE),0) AS stuck,
+				COALESCE(SUM(state='pending' AND available<UTC_TIMESTAMP()-INTERVAL 5 MINUTE),0) AS waiting,
+				COALESCE(SUM(state IN ('failed','unknown')),0) AS review
+				FROM $table WHERE store_id=$store AND state IN ('sending','pending','failed','unknown')")->row;
+		}
 		$jobs = $this->db->query("SELECT id,order_id,channel,kind,state,code,attempts,updated FROM $table
 			WHERE store_id=$store ORDER BY state IN ('failed','unknown') DESC,id DESC LIMIT 50")->rows;
-		return compact('priority','manager','state','page','pages','rows','stats','jobs','total');
+		return compact('priority','manager','state','page','pages','rows','stats','jobs','total','reasons','health');
 	}
 
 	public function change(int $store, array $post, int $actor = 0, int $repeat = 0, array $sales = []): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
+		if (isset($post['recover'])) {
+			if (empty($sales['monitor']) || $post['recover'] !== '1') throw new \InvalidArgumentException();
+			$this->db->query("UPDATE {$t}_job SET state='unknown',updated=UTC_TIMESTAMP()
+				WHERE store_id=$store AND state='sending' AND updated<UTC_TIMESTAMP()-INTERVAL 30 MINUTE ORDER BY id LIMIT 50");
+			return;
+		}
 		if (isset($post['retry'])) {
 			$id = $this->number($post['retry']);
 			$this->db->query("UPDATE {$t}_job SET state='pending',available=UTC_TIMESTAMP(),updated=UTC_TIMESTAMP()

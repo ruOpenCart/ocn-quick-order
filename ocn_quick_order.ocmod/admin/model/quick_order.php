@@ -136,7 +136,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$join = $orders ? ' LEFT JOIN ' . DB_PREFIX . 'order o ON o.order_id=j.order_id AND o.store_id=j.store_id' : '';
 		$order = $orders ? 'COALESCE(o.order_id,0)' : '0';
 		$rows = $this->db->query("SELECT j.id,j.date_added,j.product_id,j.source,$order AS order_id,j.result,j.mail
-			FROM $table j$join WHERE $sql ORDER BY j.id DESC LIMIT $offset,20")->rows;
+			FROM (SELECT j.id FROM $table j WHERE $sql ORDER BY j.id DESC LIMIT $offset,20) page_ids
+			JOIN $table j ON j.id=page_ids.id$join ORDER BY j.id DESC")->rows;
 		return compact('trend', 'previous', 'rows', 'page', 'pages', 'total', 'through', 'statistics', 'sources', 'products');
 	}
 

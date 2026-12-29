@@ -100,6 +100,10 @@ class Calls extends \Opencart\System\Engine\Model {
 					if (!in_array($mode, ['tel','sip','wa','tg'], true) || empty($current[$mode])) throw new \InvalidArgumentException();
 					Workflow::record($this->db,$store,$order,$actor,$mode);
 				}
+				if (!empty($sales['report']) && ($current['outcome'] ?? '') === 'declined') {
+					$reason = $this->db->query("SELECT action FROM {$marks}_activity WHERE $key AND action IN ('price','delivery','changed','other','declined') ORDER BY id DESC LIMIT 1")->row;
+					$current['reason'] = in_array($reason['action'] ?? '',Sales::REASONS,true) ? $reason['action'] : '';
+				}
 				$current['activity'] = $this->db->query("SELECT actor,action,created FROM {$marks}_activity WHERE $key ORDER BY id DESC LIMIT 50")->rows;
 			}
 			if (!empty($current['due_utc'])) $current['due'] = (new \DateTimeImmutable($current['due_utc'], $utc))->setTimezone($zone)->format('Y-m-d\TH:i');

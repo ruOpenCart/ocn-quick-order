@@ -134,3 +134,28 @@ verify($db->query("SELECT 1 FROM oc_ocn_quick_order_link WHERE order_id=42")->nu
 $db->query("UPDATE oc_ocn_quick_order_link SET expires=UTC_TIMESTAMP()-INTERVAL 1 MINUTE");
 try { Sales::redeem($db,0,$token,'reorder',$contact,$noop); verify(false,'expired'); }
 catch (InvalidArgumentException) { verify(true,'expiry enforced'); }
+
+$report = Sales::settings(['report'=>1,'monitor'=>1]);
+$change = ['order'=>'44','save'=>'1','manager'=>'2','revision'=>'2','note'=>'','outcome'=>'declined','reason'=>'price'];
+$calls->agenda(0,$change,$zone,1,0,$report);
+$data = $desk->listing(0,[],[5],$zone,$report);
+verify($data['reasons'][0]['reason']==='price' && $data['reasons'][0]['n']==1 &&
+	array_sum(array_column($data['stats'],'confirmed'))===1 && array_sum(array_column($data['stats'],'declined'))===1,'funnel, confirmation and reason counted once');
+$change['revision']='3';
+unset($change['reason']);
+$calls->agenda(0,$change,$zone,1,0,$report);
+verify($desk->listing(0,[],[5],$zone,$report)['reasons'][0]['reason']==='unspecified','old reason not carried forward');
+$db->query("UPDATE oc_ocn_quick_order_job SET state='sending', updated=UTC_TIMESTAMP()-INTERVAL 31 MINUTE");
+verify($desk->listing(0,[],[5],$zone,$report)['health']['stuck']>0,'monitor sees stalled deliveries');
+$desk->change(0,['recover'=>'1'],1,0,$report);
+verify(!$db->query("SELECT 1 FROM oc_ocn_quick_order_job WHERE store_id=0 AND state<>'unknown'")->num_rows &&
+	$db->query("SELECT 1 FROM oc_ocn_quick_order_job WHERE store_id=1 AND state='sending'")->num_rows>0,'recovery isolated, no automatic resend');
+
+$db->query("CREATE TEMPORARY TABLE qo_digits (n INT)");
+$db->query("INSERT INTO qo_digits VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)");
+$db->query("INSERT INTO oc_ocn_quick_order_journal (store_id,product_id,order_id,result,mail,date_added,source)
+	SELECT 8,40,0,'created','sent',NOW(),'product' FROM qo_digits a CROSS JOIN qo_digits b CROSS JOIN qo_digits c CROSS JOIN qo_digits d");
+$start = microtime(true);
+$deep = $editor->journal(8,['page'=>'500'],true);
+verify($deep['total']===10000 && count($deep['rows'])===20 && $deep['rows'][0]['id']-$deep['rows'][19]['id']===19,
+	'10000 events, page 500, ' . round(1000*(microtime(true)-$start)) . ' ms');

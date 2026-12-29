@@ -301,6 +301,11 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$sales = $this->workflow($id)['sales'];
 			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
 			$data['sales'] = $sales;
+			if ($sales['monitor']) {
+				$this->load->model('setting/cron');
+				$data['timer'] = $this->model_setting_cron->getCronByCode('ocn_quick_order');
+				$data['delayed'] = empty($data['timer']['status']) || strtotime($data['timer']['date_modified'] ?? '') < time()-300;
+			}
 		} catch (\Throwable) {
 			$this->response->setOutput($this->language->get('error_call'));
 			return;

@@ -110,12 +110,26 @@
       <h2>{{ desk_sales }}</h2>
       <p>{{ help_sales }}</p>
       <div class="table-responsive"><table class="table">
-        <thead><tr><th>{{ text_call_owner }}</th><th>{{ desk_count }}</th><th>{{ desk_paid }}</th><th>{{ desk_share }}</th><th>{{ desk_revenue }}</th><th>{{ desk_minutes }}</th></tr></thead>
+        <thead><tr><th>{{ text_call_owner }}</th><th>{{ desk_count }}</th><th>{{ desk_paid }}</th><th>{{ desk_share }}</th><th>{{ desk_revenue }}</th><th>{{ desk_minutes }}</th>
+          {% if sales.report %}{% for key in ['assigned','handled','contact','confirmed','finished','declined'] %}<th>{{ _context['sales_' ~ key] }}</th>{% endfor %}{% endif %}</tr></thead>
         <tbody>{% for stat in stats %}<tr>
           <td>{{ pool[stat.owner]|default(text_call_unassigned)|e }}</td><td>{{ stat.orders }}</td><td>{{ stat.paid }}</td><td>{{ stat.rate }} %</td><td>{{ stat.revenue }} {{ stat.currency_code|e }}</td><td>{{ stat.minutes ?? '—' }}</td>
+          {% if sales.report %}{% for key in ['assigned','handled','contact','confirmed','finished','declined'] %}<td>{{ stat[key] ?? (key == 'contact' ? '—' : 0) }}</td>{% endfor %}{% endif %}
         </tr>{% endfor %}</tbody>
       </table></div>
+      {% if sales.report %}
+        <p class="small">{{ sales_explain }}</p>
+        {% if reasons %}<h3>{{ sales_reasons }}</h3><ul>{% for row in reasons %}<li>{{ _context['sales_' ~ row.reason] }} · {{ row.n }}</li>{% endfor %}</ul>{% endif %}
+      {% endif %}
     </section>
+    {% if sales.monitor %}
+      <section class="card p-3 mb-3">
+        <h2>{{ sales_monitor }}</h2>
+        <p class="{{ delayed ? 'text-danger' : 'text-success' }}">Cron · {{ timer.status ? probe_on : probe_off }} · {{ timer.date_modified|default('—')|e }} {% if delayed %}{{ sales_delayed }}{% endif %}</p>
+        <ul>{% for key in ['waiting','stuck','review'] %}<li>{{ _context['sales_' ~ key] }} · {{ health[key] }}</li>{% endfor %}</ul>
+        {% if health.stuck %}<button type="button" class="btn btn-outline-warning" data-recover="{{ sales_recover_help|e }}">{{ sales_recover }}</button>{% endif %}
+      </section>
+    {% endif %}
     <details class="card p-3">
       <summary class="fw-bold">{{ desk_jobs }}</summary>
       <div class="table-responsive"><table class="table">
@@ -174,6 +188,10 @@
         <label class="d-block mb-2">{{ text_call_result }}<select name="outcome" class="form-select">
           {% for key in ['open','missed','later','done','declined'] %}<option value="{{ key }}">{{ _context['text_call_' ~ key] }}</option>{% endfor %}
         </select></label>
+        {% if sales.report %}<label class="d-block mb-2" data-reason>{{ sales_reasons }}<select class="form-select" name="reason">
+          <option value="">{{ sales_unspecified }}</option>
+          {% for name in ['price','delivery','changed','other'] %}<option value="{{ name }}">{{ _context['sales_' ~ name] }}</option>{% endfor %}
+        </select></label>{% endif %}
         <label class="d-block mb-2">{{ text_call_date }} · {{ zone|e }}<input class="form-control" name="due" type="datetime-local"/></label>
         <label class="d-block mb-2">{{ text_call_note }}<textarea class="form-control" name="note" maxlength="1000" rows="4"></textarea></label>
         <button class="btn btn-primary">{{ button_save }}</button>

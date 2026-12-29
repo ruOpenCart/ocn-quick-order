@@ -30,6 +30,7 @@
   }
   const refresh = () => location.reload()
   const sync = () => {
+    if (form.elements.reason) form.querySelector('[data-reason]').hidden = form.elements.outcome.value !== 'declined'
     form.elements.due.disabled = ['done','declined'].includes(form.elements.outcome.value)
     form.elements.due.required = form.elements.outcome.value === 'later'
   }
@@ -132,6 +133,7 @@
       form.elements.manager.value = item.manager_id || '0'
       form.elements.outcome.value = later ? 'later' : item.outcome || 'open'
       form.elements.due.value = item.due || ''
+      if (form.elements.reason) form.elements.reason.value = item.reason || ''
       form.elements.note.value = item.note || ''
       sync()
       dialog.showModal()
@@ -246,6 +248,10 @@
     event.preventDefault()
     const count = checks.filter(input => input.checked).length
     if (count && confirm(labels.confirm + ' (' + count + ')')) request(labels.work, new FormData(batch), refresh)
+  }
+  const recover = desk.querySelector('[data-recover]')
+  if (recover) recover.onclick = () => {
+    if (confirm(recover.dataset.recover)) request(labels.work, new URLSearchParams({recover:'1'}), refresh)
   }
   for (const btn of desk.querySelectorAll('[data-again]')) {
     btn.onclick = () => { if (confirm(labels.retry)) request(labels.work, new URLSearchParams({retry:btn.dataset.again}), refresh) }
