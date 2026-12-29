@@ -300,7 +300,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$base = 'user_token=' . $token . '&store_id=' . $id;
 		$url = fn($query) => $this->url->link(self::ROUTE . '.desk', $query);
 		try {
-			$sales = $this->workflow($id)['sales'];
+			$flow = $this->workflow($id);
+			$sales = $flow['sales'];
+			$sales['outbound'] = $flow['crm'] && $sales['api'];
 			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
 			$data['sales'] = $sales;
 			$data['can_edit_order'] = $sales['editor'] && $this->user->hasPermission('modify','sale/order');
@@ -410,6 +412,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			if ($id < 0 || !isset($this->request->get['store_id']) || !$this->user->hasPermission('access','sale/order')) throw new \InvalidArgumentException();
 			$this->load->model('extension/ocn_quick_order/desk');
 			$flow = $this->workflow($id);
+			$flow['sales']['outbound'] = $flow['crm'] && $flow['sales']['api'];
+			$flow['sales']['contacts'] = $flow['contacts'];
 			$flow['sales']['zone'] = $this->model_setting_setting->getValue('config_timezone',$id) ?: $this->config->get('config_timezone') ?: 'UTC';
 			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post,(int)$this->user->getId(),$flow['repeat'],$flow['sales']);
 			$json = ['success'=>true];

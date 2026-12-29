@@ -39,3 +39,40 @@ verify(Sales::redeem($db,0,$ticket,'checkout',$handoff,$convert,45)===45 &&
 	$db->query("SELECT order_id FROM oc_order JOIN oc_ocn_quick_order_handoff USING(store_id,order_id) WHERE order_status_id=16 AND order_id=45")->num_rows===1,'handoff recorded once');
 try { Sales::redeem($db,0,$ticket,'checkout',$handoff,$convert,45); verify(false,'reuse'); }
 catch (InvalidArgumentException) { verify(true,'checkout replay refused'); }
+
+$db->query("INSERT INTO oc_order SET order_id=46,store_id=0,order_status_id=17");
+$flow = Workflow::read([Workflow::KEY=>['assign'=>1,'pool'=>[1]],Sales::KEY=>['sequence'=>1,'supervisor'=>2,'api'=>1]]);
+$flow['callback']=17;
+Workflow::created($db,0,46,$flow,[]);
+$sent = [];
+$send = function($job,$row) use (&$sent) {
+	$sent[] = [$job['kind'],(int)$row['manager_id']];
+	return ['accepted',200];
+};
+$runner = new Jobs($db);
+foreach ([1,31,35,121,122] as $age) {
+	$db->query("UPDATE oc_ocn_quick_order_flow SET created=UTC_TIMESTAMP()-INTERVAL $age MINUTE WHERE order_id=46");
+	$runner->tick(0,$flow,$send);
+	verify(count($sent)===($age<30?0:($age<120?1:2)),"sequence minute $age");
+}
+verify($sent===[['follow',1],['escalate',2]],'SLA recipients and deduplication');
+$key = bin2hex(random_bytes(24));
+putenv("OCN_QO_API_TOKEN_0=$key");
+$headers = ['REQUEST_METHOD'=>'POST','HTTPS'=>'on','HTTP_AUTHORIZATION'=>"Bearer $key"];
+verify(Service::authorized(0,$headers) && !Service::authorized(1,$headers) && !Service::authorized(0,['HTTPS'=>'off']+$headers)
+	&& !Service::authorized(0,['HTTP_AUTHORIZATION'=>'Bearer bogus']+$headers),'HTTPS and dedicated API credentials');
+putenv('OCN_QO_API_TOKEN_0');
+$feed = Service::exchange($db,0,17,['action'=>'list','after'=>'45'])['orders'];
+verify(count($feed)===1 && (int)$feed[0]['order_id']===46 && !isset($feed[0]['telephone']),'CRM cursor and data minimization');
+$post = ['action'=>'update','order_id'=>'46','revision'=>'1','outcome'=>'missed'];
+verify(Service::exchange($db,0,17,$post)['revision']===2,'CRM result');
+foreach ([0,1] as $id) {
+	try {Service::exchange($db,$id,17,$post);verify(false,'conflict');} catch (DomainException) {verify(true,'CRM replay or wrong store blocked');}
+}
+putenv('OCN_QO_CRM_URL_0=https://crm.invalid/events');
+$sync = ['outbound'=>true,'contacts'=>0];
+$desk->change(0,['sync'=>'46'],1,0,$sync);
+try {$desk->change(0,['sync'=>'46'],1,0,$sync);verify(false,'duplicate sync');} catch (InvalidArgumentException) {verify(true,'pending CRM duplicate blocked');}
+$runner->tick(0,['crm'=>1]+$flow,$send);
+verify(end($sent)===['sync',1],'manual sync delivered to test callback');
+putenv('OCN_QO_CRM_URL_0');

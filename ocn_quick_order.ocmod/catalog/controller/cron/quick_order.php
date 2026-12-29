@@ -19,18 +19,26 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				$settings = $model->getSetting('module_quick_order',$store);
 				if (empty($settings['module_quick_order_status'])) continue;
 				$flow = Workflow::read($settings);
+				$flow['callback'] = (int)($settings['module_quick_order_order_status_id'] ?? 0);
 				$config = $model->getSetting('config',$store) + $base;
 				\Opencart\System\Library\Extension\OcnQuickOrder\Sales::transfer($this->db,$store,$flow,new \DateTimeImmutable('now',new \DateTimeZone($config['config_timezone'] ?? 'UTC')));
 				(new Jobs($this->db))->tick($store,$flow,function(array $job,array $row) use ($store,$flow,$config) {
 					$order = (int)$row['order_id'];
 					if ($job['channel'] === 'crm') {
 						$row['products'] = $this->db->query("SELECT product_id,quantity FROM " . DB_PREFIX . "order_product WHERE order_id=$order")->rows;
-						return Jobs::webhook($store,Jobs::payload($store,$row,(bool)$flow['contacts']));
+						$payload = Jobs::payload($store,$row,(bool)$flow['contacts']);
+						if ($job['kind']==='sync') {
+							$payload += ['sync_id'=>(int)$job['id'],'revision'=>(int)$row['revision'],'outcome'=>$row['outcome'] ?? 'open'];
+							$payload['event'] = 'quick_order.sync';
+						}
+						return Jobs::webhook($store,$payload);
 					}
 					$zone = new \DateTimeZone($config['config_timezone'] ?? 'UTC');
 					$due = (new \DateTimeImmutable($row['due_utc'],new \DateTimeZone('UTC')))->setTimezone($zone);
 					$ru = ($config['config_language'] ?? '') === 'ru-ru';
 					$label = $job['kind'] === 'late' ? ($ru ? 'Звонок просрочен' : 'Overdue call') : ($ru ? 'Запланирован звонок' : 'Upcoming call');
+					if ($job['kind']==='follow') $label = $ru ? 'Заявка без ответа' : 'Unanswered request';
+					if ($job['kind']==='escalate') $label = $ru ? 'Превышен срок обработки заявки' : 'Response deadline exceeded';
 					$text = "$label · #$order · " . $due->format('Y-m-d H:i e');
 					if ($job['channel'] === 'email') {
 						$id = (int)$row['manager_id'];

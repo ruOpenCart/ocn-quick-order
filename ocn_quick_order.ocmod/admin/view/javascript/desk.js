@@ -266,6 +266,9 @@
     const count = checks.filter(input => input.checked).length
     if (count && confirm(labels.confirm + ' (' + count + ')')) request(labels.work, new FormData(batch), refresh)
   }
+  for (const btn of desk.querySelectorAll('[data-sync]')) {
+    btn.onclick = () => { if (confirm(btn.dataset.warning)) request(labels.work, new URLSearchParams({sync:btn.dataset.sync}), refresh) }
+  }
   const recover = desk.querySelector('[data-recover]')
   if (recover) recover.onclick = () => {
     if (confirm(recover.dataset.recover)) request(labels.work, new URLSearchParams({recover:'1'}), refresh)

@@ -12,6 +12,21 @@ final class Jobs {
 		$lead = (int)$flow['lead'];
 		$this->db->query("UPDATE $jobs SET state='unknown',updated=UTC_TIMESTAMP() WHERE store_id=$store
 			AND state='sending' AND updated < UTC_TIMESTAMP() - INTERVAL 30 MINUTE");
+		$status = (int)($flow['callback'] ?? 0);
+		$sales = $flow['sales'] ?? [];
+		if ($status && !empty($sales['sequence'])) {
+			foreach (['follow','escalate'] as $kind) {
+				$minutes = (int)$sales[$kind];
+				$this->db->query("INSERT INTO $jobs (store_id,order_id,channel,kind,available,updated)
+					SELECT f.store_id,f.order_id,'email','$kind',UTC_TIMESTAMP(),UTC_TIMESTAMP()
+					FROM {$t}_flow f JOIN {$t}_call c USING(store_id,order_id) JOIN `$orders` o USING(store_id,order_id)
+					WHERE f.store_id=$store AND f.first_action IS NULL AND o.order_status_id=$status
+					AND c.manager_id>0 AND c.outcome NOT IN ('done','declined')
+					AND f.created<=UTC_TIMESTAMP()-INTERVAL $minutes MINUTE
+					AND NOT EXISTS (SELECT 1 FROM $jobs j WHERE j.store_id=f.store_id AND j.order_id=f.order_id AND j.channel='email' AND j.kind='$kind')
+					ORDER BY f.created LIMIT 40 ON DUPLICATE KEY UPDATE id=id");
+			}
+		}
 		foreach (['email','telegram'] as $channel) {
 			if (!$flow[$channel]) continue;
 			$this->db->query("INSERT INTO $jobs (store_id,order_id,channel,kind,revision,available,updated,target)
@@ -41,10 +56,23 @@ final class Jobs {
 			try {
 				$current = $this->db->query("SELECT o.order_id,o.total,o.currency_value,o.currency_code,o.firstname,o.lastname,o.telephone,o.email,
 					o.order_status_id,c.revision,c.outcome,c.manager_id,c.due_utc,c.due_utc<=UTC_TIMESTAMP() AS late,
-					c.due_utc<=UTC_TIMESTAMP()+INTERVAL $lead MINUTE AS soon,f.utm
+					c.due_utc<=UTC_TIMESTAMP()+INTERVAL $lead MINUTE AS soon,f.utm,f.first_action,f.created,TIMESTAMPDIFF(MINUTE,f.created,UTC_TIMESTAMP()) AS age
 					FROM `$orders` o LEFT JOIN {$t}_call c ON o.order_id=c.order_id AND o.store_id=c.store_id
 					LEFT JOIN {$t}_flow f ON o.order_id=f.order_id AND o.store_id=f.store_id WHERE o.order_id=$order AND o.store_id=$store")->row;
-				if ($current && !empty($flow[$channel])) {
+				$kind = $job['kind'];
+				if ($current && in_array($kind,['follow','escalate'],true)) {
+					if (!empty($sales['sequence']) && $status && (int)$current['order_status_id']===$status
+						&& !$current['first_action'] && $current['created'] && $current['manager_id']
+						&& !in_array($current['outcome'],['done','declined'],true)) {
+						if ((int)$current['age'] < $sales[$kind]) {
+							$this->db->query("UPDATE $jobs SET state='pending',attempts=attempts-1,available=UTC_TIMESTAMP()+INTERVAL 1 MINUTE WHERE $key AND state='sending'");
+							continue;
+						}
+						if ($kind==='escalate') $current['manager_id'] = $sales['supervisor'];
+						$current['due_utc'] = gmdate('Y-m-d H:i:s',strtotime($current['created'].' UTC')+60*$sales[$kind]);
+						[$state,$code] = $deliver($job,$current);
+					}
+				} elseif ($current && !empty($flow[$channel]) && ($kind!=='sync' || !empty($sales['api']))) {
 					$valid = $channel === 'crm'
 						? hash_equals($job['target'], hash('sha256', Workflow::endpoint($store) . ':' . $flow['contacts']))
 						: ($current['soon'] && $current['revision'] == $job['revision'] && !in_array($current['outcome'], ['done','declined'], true)
@@ -60,6 +88,9 @@ final class Jobs {
 			$code = (int)$code;
 			$this->db->query("UPDATE $jobs SET state='$state',code=$code,updated=UTC_TIMESTAMP(),
 				available=UTC_TIMESTAMP()+INTERVAL $delay MINUTE WHERE $key AND state='sending' AND attempts=$attempt");
+			if ($state==='accepted' && $this->db->countAffected() && in_array($job['kind'],['follow','escalate'],true)) {
+				Workflow::record($this->db,$store,$order,0,$job['kind']);
+			}
 		}
 	}
 
@@ -87,7 +118,8 @@ final class Jobs {
 		curl_setopt_array($handle, [
 			CURLOPT_POST=>true, CURLOPT_POSTFIELDS=>json_encode($payload, JSON_THROW_ON_ERROR),
 			CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer ' . $token,
-				'Idempotency-Key: qo-' . $store . '-' . ($payload['event'] === 'quick_order.test' ? 'test-' . bin2hex(random_bytes(8)) : (int)$payload['order_id'])],
+				'Idempotency-Key: qo-' . $store . '-' . ($payload['event'] === 'quick_order.test' ? 'test-' . bin2hex(random_bytes(8)) : (int)$payload['order_id'])
+					. (isset($payload['sync_id']) ? '-sync-'.(int)$payload['sync_id'] : '')],
 			CURLOPT_RESOLVE=>[$host . ':443:' . $ip], CURLOPT_FOLLOWLOCATION=>false, CURLOPT_PROXY=>'',
 			CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2, CURLOPT_CONNECTTIMEOUT=>3, CURLOPT_TIMEOUT=>6,
 			CURLOPT_WRITEFUNCTION=>static fn($handle,$bytes)=>strlen($bytes)

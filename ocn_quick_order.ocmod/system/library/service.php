@@ -27,6 +27,50 @@ final class Service {
 		if ($db->countAffected() !== 1) throw new \DomainException();
 	}
 
+	public static function authorized(int $store,array $server): bool {
+		$key = (string)getenv('OCN_QO_API_TOKEN_'.$store,true);
+		return ($server['REQUEST_METHOD'] ?? '')==='POST'
+			&& in_array($server['HTTPS'] ?? '',['on','1',1],true)
+			&& preg_match('/^[a-zA-Z0-9._=-]{32,512}$/D',$key)
+			&& hash_equals('Bearer '.$key,$server['HTTP_AUTHORIZATION'] ?? '');
+	}
+
+	public static function exchange(object $db,int $store,int $status,array $post): array {
+		$t = DB_PREFIX . 'ocn_quick_order';
+		$o = DB_PREFIX . 'order';
+		foreach (['after','order_id','revision'] as $field) {
+			if (isset($post[$field]) && (!is_string($post[$field]) || !preg_match('/^\d{1,10}$/D',$post[$field]))) throw new \InvalidArgumentException();
+		}
+		if (($post['action'] ?? '')==='list') {
+			$after = (int)($post['after'] ?? 0);
+			return ['orders'=>$db->query("SELECT o.order_id,o.order_status_id,COALESCE(c.revision,0) revision,
+				COALESCE(c.outcome,'open') outcome,c.due_utc,h.checkout_id FROM {$t}_flow f
+				JOIN `$o` o USING(store_id,order_id) LEFT JOIN {$t}_call c USING(store_id,order_id)
+				LEFT JOIN {$t}_handoff h USING(store_id,order_id)
+				WHERE f.store_id=$store AND f.order_id>$after ORDER BY f.order_id LIMIT 50")->rows];
+		}
+		if (($post['action'] ?? '')!=='update' || !isset($post['order_id'],$post['revision'])
+			|| !in_array($post['outcome'] ?? '',['done','declined','missed'],true)) throw new \InvalidArgumentException();
+		$order = (int)$post['order_id'];
+		$revision = (int)$post['revision'];
+		$db->query('START TRANSACTION');
+		try {
+			$current = self::pending($db,$store,$order,$status);
+			if ((int)$current['revision']!==$revision) throw new \DomainException();
+			self::change($db,$store,$order,$revision,$post['outcome']);
+			$revision++;
+			$db->query("UPDATE {$t}_flow SET first_action=COALESCE(first_action,UTC_TIMESTAMP()) WHERE store_id=$store AND order_id=$order");
+			$db->query("INSERT INTO {$t}_job SET store_id=$store,order_id=$order,channel='crm',kind='inbound',
+				revision=$revision,attempts=1,state='accepted',code=200,available=UTC_TIMESTAMP(),updated=UTC_TIMESTAMP()");
+			Workflow::record($db,$store,$order,0,'synced');
+			$db->query('COMMIT');
+			return ['revision'=>$revision];
+		} catch (\Throwable $e) {
+			$db->query('ROLLBACK');
+			throw $e;
+		}
+	}
+
 	public static function slots(array $settings,\DateTimeImmutable $now): array {
 		require_once __DIR__ . '/schedule.php';
 		$schedule = Schedule::read($settings);

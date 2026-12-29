@@ -17,6 +17,32 @@ use Throwable;
  * @package Opencart\Catalog\Controller\Extension\OcnQuickOrder\Module
  */
 class QuickOrder extends \Opencart\System\Engine\Controller {
+	public function exchange(): void {
+		$store = (int)$this->config->get('config_store_id');
+		$code = 403;
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->addHeader('Cache-Control: no-store');
+		try {
+			if (Service::authorized($store,$this->request->server)) {
+				$this->load->model('setting/setting');
+				$settings = $this->model_setting_setting->getSetting('module_quick_order',$store);
+				if (!empty($settings['module_quick_order_status']) && Workflow::read($settings)['sales']['api']) {
+					$result = Service::exchange($this->db,$store,(int)($settings['module_quick_order_order_status_id'] ?? 0),$this->request->post);
+					$code = 200;
+				}
+			}
+		} catch (\InvalidArgumentException) {
+			$code = 400;
+		} catch (DomainException) {
+			$code = 409;
+		} catch (Throwable) {
+			$code = 500;
+		}
+		$reason = [400=>'Bad Request',403=>'Forbidden',409=>'Conflict',500=>'Internal Server Error'];
+		if ($code!==200) $this->response->addHeader('HTTP/1.1 '.$code.' '.$reason[$code]);
+		$this->response->setOutput(json_encode($result ?? ['error'=>$code]));
+	}
+
 	private const ROUTE = 'extension/ocn_quick_order/module/quick_order';
 
 	public function manage(): void {

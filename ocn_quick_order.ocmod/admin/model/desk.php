@@ -95,6 +95,28 @@ class Desk extends \Opencart\System\Engine\Model {
 
 	public function change(int $store, array $post, int $actor = 0, int $repeat = 0, array $sales = []): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
+		if (isset($post['sync'])) {
+			if (empty($sales['outbound']) || !Workflow::endpoint($store)) throw new \InvalidArgumentException();
+			$order = $this->number($post['sync']);
+			$target = hash('sha256',Workflow::endpoint($store).':'.$sales['contacts']);
+			$key = "store_id=$store AND order_id=$order";
+			$this->db->query('START TRANSACTION');
+			try {
+				if (!$this->db->query("SELECT order_id FROM {$t}_flow WHERE $key FOR UPDATE")->num_rows) throw new \InvalidArgumentException();
+				$last = $this->db->query("SELECT revision,state IN ('pending','sending','unknown') OR updated>UTC_TIMESTAMP()-INTERVAL 1 MINUTE AS busy
+					FROM {$t}_job WHERE $key AND channel='crm' AND kind='sync' ORDER BY revision DESC LIMIT 1")->row;
+				if (!empty($last['busy'])) throw new \InvalidArgumentException();
+				$revision = 1+(int)($last['revision'] ?? 0);
+				$this->db->query("INSERT INTO {$t}_job SET store_id=$store,order_id=$order,channel='crm',kind='sync',
+					target='$target',revision=$revision,available=UTC_TIMESTAMP(),updated=UTC_TIMESTAMP()");
+				Workflow::record($this->db,$store,$order,$actor,'crm_sync');
+				$this->db->query('COMMIT');
+			} catch (\Throwable $e) {
+				$this->db->query('ROLLBACK');
+				throw $e;
+			}
+			return;
+		}
 		if (isset($post['recover'])) {
 			if (empty($sales['monitor']) || $post['recover'] !== '1') throw new \InvalidArgumentException();
 			$this->db->query("UPDATE {$t}_job SET state='unknown',updated=UTC_TIMESTAMP()

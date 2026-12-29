@@ -86,7 +86,8 @@
               <td>{{ pool[row.manager_id]|default(text_call_unassigned)|e }}</td>
               <td>{{ _context['text_call_' ~ row.outcome]|default(desk_new) }}</td>
               <td>{% if row.late %}{{ text_call_late }} · {% endif %}{{ row.due|default('—') }}</td>
-              <td><button class="btn btn-outline-primary btn-sm" data-edit="{{ row.order_id }}" type="button">{{ text_call_edit }}</button></td>
+              <td><button class="btn btn-outline-primary btn-sm" data-edit="{{ row.order_id }}" type="button">{{ text_call_edit }}</button>
+                {% if sales.outbound %}<button type="button" class="btn btn-outline-secondary btn-sm" data-sync="{{ row.order_id }}" data-warning="{{ service_sync_confirm|e }}">{{ service_crm_sync }}</button>{% endif %}</td>
             </tr>
           {% else %}<tr><td colspan="7">{{ text_journal_empty }}</td></tr>{% endfor %}
           </tbody>
@@ -186,10 +187,11 @@
         {% endif %}
         <details class="mb-2"><summary>{{ desk_history }}</summary><ol class="small" data-log></ol></details>
         <template data-actions>
+          {% for name in ['follow','escalate'] %}<span data-code="{{ name }}">{{ _context['job_' ~ name] }}</span>{% endfor %}
           {% for name in ['open','missed','later','done','declined'] %}<span data-code="{{ name }}">{{ _context['text_call_' ~ name] }}</span>{% endfor %}
           {% for name in ['tel','sip','urgent','normal'] %}<span data-code="{{ name }}">{{ _context['desk_' ~ name] }}</span>{% endfor %}
           {% for name in ['transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other'] %}<span data-code="{{ name }}">{{ _context['sales_' ~ name] }}</span>{% endfor %}
-          {% for name in ['checkout','cancelled','rescheduled','synced','crm_sync','escalate','follow'] %}<span data-code="{{ name }}">{{ _context['service_' ~ name] }}</span>{% endfor %}
+          {% for name in ['checkout','cancelled','rescheduled','synced','crm_sync'] %}<span data-code="{{ name }}">{{ _context['service_' ~ name] }}</span>{% endfor %}
           <span data-code="owner">{{ desk_assign }}</span>
         </template>
         <label class="d-block mb-2">{{ text_call_owner }}<select name="manager" class="form-select">
