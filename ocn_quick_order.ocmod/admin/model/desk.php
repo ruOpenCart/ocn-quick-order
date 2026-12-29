@@ -20,6 +20,8 @@ class Desk extends \Opencart\System\Engine\Model {
 		) q ON q.order_id=o.order_id
 		LEFT JOIN {$t}_call c ON c.order_id=o.order_id AND c.store_id=o.store_id
 		LEFT JOIN {$t}_flow f ON f.order_id=o.order_id AND f.store_id=o.store_id
+		LEFT JOIN {$t}_handoff link ON link.store_id=o.store_id AND link.order_id=o.order_id
+		LEFT JOIN `$order` dest ON dest.order_id=link.checkout_id AND dest.store_id=o.store_id
 		LEFT JOIN {$t}_activity a ON a.id=(SELECT MAX(h.id) FROM {$t}_activity h
 			WHERE h.store_id=o.store_id AND h.order_id=o.order_id AND h.action IN ('urgent','normal'))
 		WHERE o.store_id=$store";
@@ -59,11 +61,24 @@ class Desk extends \Opencart\System\Engine\Model {
 				ORDER BY r.id DESC LIMIT 1),'unspecified') AS reason,COUNT(*) AS n
 				$sql AND c.outcome='declined' GROUP BY reason")->rows;
 		}
-		$stats = $this->db->query("SELECT COALESCE(c.manager_id,0) AS owner,o.currency_code,COUNT(*) AS orders,$extra
-			SUM(o.order_status_id IN ($paid)) AS paid,
-			SUM(IF(o.order_status_id IN ($paid),ROUND(o.total*o.currency_value,4),0)) AS revenue,
-			ROUND(AVG(TIMESTAMPDIFF(SECOND,f.created,f.first_action))/60,1) AS minutes
-			$sql GROUP BY COALESCE(c.manager_id,0),o.currency_code ORDER BY orders DESC")->rows;
+		$currency = 'COALESCE(dest.currency_code,o.currency_code)';
+		$status = 'COALESCE(dest.order_status_id,o.order_status_id)';
+		$amount = 'IF(dest.order_id IS NULL,o.total*o.currency_value,dest.total*dest.currency_value)';
+		$metrics = "$currency AS currency_code,COUNT(*) AS orders,SUM($status IN ($paid)) AS paid,
+			SUM(IF($status IN ($paid),ROUND($amount,4),0)) AS revenue,
+			ROUND(AVG(TIMESTAMPDIFF(SECOND,f.created,f.first_action))/60,1) AS minutes";
+		$stats = $this->db->query("SELECT COALESCE(c.manager_id,0) AS owner,$extra $metrics
+			$sql GROUP BY COALESCE(c.manager_id,0),$currency ORDER BY orders DESC")->rows;
+		$trend = [];
+		if (!empty($sales['dashboard'])) {
+			$today = new \DateTimeImmutable('today',$zone);
+			$from = $today->modify('-29 days')->format('Y-m-d');
+			$until = $today->modify('+1 day')->format('Y-m-d');
+			$trend = $this->db->query("SELECT DATE(o.date_added) AS day,$metrics,
+				ROUND(100*AVG($status IN ($paid)),1) AS rate
+				$sql AND o.date_added>='$from' AND o.date_added<'$until'
+				GROUP BY DATE(o.date_added),$currency ORDER BY day DESC,currency_code")->rows;
+		}
 		$total = 0;
 		foreach ($stats as &$stat) {
 			$total += (int)$stat['orders'];
@@ -90,7 +105,7 @@ class Desk extends \Opencart\System\Engine\Model {
 		}
 		$jobs = $this->db->query("SELECT id,order_id,channel,kind,state,code,attempts,updated FROM $table
 			WHERE store_id=$store ORDER BY state IN ('failed','unknown') DESC,id DESC LIMIT 50")->rows;
-		return compact('priority','manager','state','page','pages','rows','stats','jobs','total','reasons','health');
+		return compact('priority','manager','state','page','pages','rows','stats','trend','jobs','total','reasons','health');
 	}
 
 	public function change(int $store, array $post, int $actor = 0, int $repeat = 0, array $sales = []): void {

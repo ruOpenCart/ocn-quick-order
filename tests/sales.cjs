@@ -11,7 +11,7 @@ require $argv[1].'/system/storage/vendor/autoload.php';
 $root = $argv[2];
 $lang = $argv[3];
 require "$root/admin/language/$lang/module/quick_order.php";
-$sales = array_fill_keys(['profile','message','confirm','report','monitor'],1);
+$sales = array_fill_keys(['profile','message','confirm','report','monitor','checkout','editor','dashboard','outbound'],1);
 $sales['templates'] = [$lang==='ru-ru' ? 'Здравствуйте! Подтвердите заказ № {order}.' : 'Please confirm order #{order}.'];
 $_['button_save'] = $lang==='ru-ru' ? 'Сохранить' : 'Save';
 $_['button_cancel'] = $lang==='ru-ru' ? 'Отмена' : 'Cancel';
@@ -22,13 +22,15 @@ $desk = $twig->render('admin/view/template/module/desk.twig',[
  'order_url'=>'/order?id=','pool'=>[1=>'Demo'],'stores'=>[['store_id'=>0,'name'=>'Demo']],
  'total'=>1,'pages'=>1,'page'=>1,'rows'=>[['order_id'=>42,'manager_id'=>1,'revision'=>1,'outcome'=>'open',
  'amount'=>'150.00','currency_code'=>'USD','date_added'=>'2026-12-29 11:30:00','priority'=>'normal']],
+ 'can_edit_order'=>true,'trend'=>[['day'=>'2026-12-29','orders'=>1,'currency_code'=>'USD','revenue'=>0,'rate'=>0,'paid'=>0]],
  'stats'=>[['owner'=>1,'orders'=>1,'currency_code'=>'USD','revenue'=>0,'rate'=>0,'paid'=>0,'assigned'=>1]],
  'timer'=>['status'=>1,'date_modified'=>'2026-12-29 11:31:00'],'health'=>['stuck'=>1,'waiting'=>0,'review'=>0]
 ]+$_);
 $_ = [];
 require "$root/catalog/language/$lang/module/quick_order.php";
 $customer = $twig->render('catalog/view/template/module/quick_order_customer.twig',['base'=>'/','purpose'=>'confirm']+$_);
-echo json_encode(compact('customer','desk'),JSON_THROW_ON_ERROR);
+$checkout = $twig->render('catalog/view/template/module/quick_order_customer.twig',['base'=>'/','purpose'=>'checkout']+$_);
+echo json_encode(compact('customer','desk','checkout'),JSON_THROW_ON_ERROR);
 `
 const read = p=>fs.readFileSync(p,'utf8')
 const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/stylesheet/'+k+'.css')).join('\n')
@@ -45,21 +47,38 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
     const url = new URL(r.request().url())
     if(url.hostname!=='store.invalid') return r.abort()
     if(url.pathname==='/calls') return r.fulfill({json:{current:{
-      ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
+      editable:true,lines:[{name:'Demo',quantity:2}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
       related:[{order_id:41,date_added:'2026-12-28',outcome:'open'}]},managers:{1:'Demo'}}})
     if(url.pathname.endsWith('.js')){
      const side=url.pathname.endsWith('desk.js')?'admin':'catalog'
      return r.fulfill({contentType:'text/javascript',body:read(root+'/'+side+'/view/javascript/'+path.basename(url.pathname))})
     }
     if(url.pathname==='/desk')return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><style>'+css+'</style>'+pages.desk})
+    if(url.pathname==='/checkout')return r.fulfill({contentType:'text/html',body:pages.checkout})
     if(url.pathname==='/customer')return r.fulfill({contentType:'text/html',body:pages.customer})
     return r.abort()
    })
    await page.goto('https://store.invalid/desk')
+   for (const report of ['daily','staff']) {
+     const download = page.waitForEvent('download')
+     await page.click('[data-export='+report+']')
+     const file = await download
+     const csv = read(await file.path())
+     assert(csv.includes('0 USD') && !csv.includes('user_token'))
+     assert.equal(file.suggestedFilename(),'quick-order-'+report+'.csv')
+   }
+   if (process.argv[4] && lang==='ru-ru') {
+     await page.mouse.move(0,0)
+     await page.waitForTimeout(300)
+     await page.screenshot({path:process.argv[4]})
+   }
    await page.click('[data-edit="42"]')
    await page.waitForSelector('dialog[open]')
    for(const details of await page.locator('dialog details').all()) await details.locator('summary').click()
    assert.equal(await page.locator('[data-related] a').getAttribute('href'),'/order?id=41')
+   assert.equal(await page.getAttribute('[data-modify]','href'),'/order?id=42#order-product')
+   assert.equal(await page.textContent('[data-order-lines]'),'Demo × 2')
+   assert.equal(await page.locator('[data-issue=checkout]').count(),1)
    await page.selectOption('[data-reply]',{index:1})
    assert.equal(await page.inputValue('[data-text]'),lang==='ru-ru'?'Здравствуйте! Подтвердите заказ № 42.':'Please confirm order #42.')
    assert.match(await page.getAttribute('[data-chat=wa]','href'),/text=.*42\./)
@@ -71,6 +90,9 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
      await page.mouse.move(0,0)
      await page.screenshot({path:process.argv[3]})
    }
+   await page.click('[data-issue=checkout]')
+   await page.waitForSelector('[data-ticket-url]:visible')
+   assert.equal(new URL(await page.inputValue('[data-ticket-url]')).searchParams.get('purpose'),'checkout')
    await page.click('[data-issue=confirm]')
    await page.waitForSelector('[data-ticket-url]:visible')
    const params = new URL(await page.inputValue('[data-ticket-url]')).searchParams
@@ -80,6 +102,10 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
    assert(await page.isEnabled('button'))
    assert.equal(await page.inputValue('[name=ticket]'),'a'.repeat(64))
    assert(!page.url().includes('#'))
+   await page.goto('https://store.invalid/checkout#'+'b'.repeat(64))
+   assert(!await page.locator('form').evaluate(form=>form.checkValidity()))
+   await page.check('[name=accept]')
+   assert(await page.locator('form').evaluate(form=>form.checkValidity()))
    assert.deepEqual(errors,[])
    console.log(lang,'desk, related, chat, reason, link and customer form OK')
    await page.close()

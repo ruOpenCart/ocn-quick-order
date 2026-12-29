@@ -68,6 +68,14 @@ class Calls extends \Opencart\System\Engine\Model {
 			}
 			$current = $this->db->query("SELECT * FROM $table WHERE $key")->row;
 			if (isset($post['desk'])) {
+				if (!empty($sales['editor']) || !empty($sales['checkout'])) {
+					try {
+						\Opencart\System\Library\Extension\OcnQuickOrder\Service::pending($this->db,$store,$order,$sales['callback']);
+						$current['editable'] = true;
+					} catch (\DomainException) {
+						$current['editable'] = false;
+					}
+				}
 				if (!empty($sales['editor'])) {
 					$current['lines'] = $this->db->query("SELECT name,quantity FROM " . DB_PREFIX . "order_product WHERE order_id=$order ORDER BY order_product_id LIMIT 50")->rows;
 				}

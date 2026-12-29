@@ -110,7 +110,8 @@
     <section class="card p-3 mb-3">
       <h2>{{ desk_sales }}</h2>
       <p>{{ help_sales }}</p>
-      <div class="table-responsive"><table class="table">
+      {% if sales.dashboard %}<button class="btn btn-outline-primary mb-2 align-self-start" type="button" data-export="staff">{{ service_staff }}</button>{% endif %}
+      <div class="table-responsive"><table class="table" data-report="staff">
         <thead><tr><th>{{ text_call_owner }}</th><th>{{ desk_count }}</th><th>{{ desk_paid }}</th><th>{{ desk_share }}</th><th>{{ desk_revenue }}</th><th>{{ desk_minutes }}</th>
           {% if sales.report %}{% for key in ['assigned','handled','contact','confirmed','finished','declined'] %}<th>{{ _context['sales_' ~ key] }}</th>{% endfor %}{% endif %}</tr></thead>
         <tbody>{% for stat in stats %}<tr>
@@ -123,6 +124,19 @@
         {% if reasons %}<h3>{{ sales_reasons }}</h3><ul>{% for row in reasons %}<li>{{ _context['sales_' ~ row.reason] }} · {{ row.n }}</li>{% endfor %}</ul>{% endif %}
       {% endif %}
     </section>
+    {% if sales.dashboard %}
+      <section class="card card-body mb-3">
+        <h2>{{ service_trend }}</h2>
+        <p>{{ service_trend_help }}</p>
+        <div><button type="button" class="btn btn-outline-primary mb-2" data-export="daily">{{ service_daily }}</button></div>
+        <div class="table-responsive"><table class="table" data-report="daily">
+          <thead><tr><th>{{ service_day }}</th><th>{{ desk_count }}</th><th>{{ desk_paid }}</th><th>{{ desk_share }}</th><th>{{ desk_revenue }}</th><th>{{ desk_minutes }}</th></tr></thead>
+          <tbody>{% for stat in trend %}<tr>
+            <td>{{ stat.day|e }}</td><td>{{ stat.orders }}</td><td>{{ stat.paid }}</td><td>{{ stat.rate }} %</td><td>{{ stat.revenue }} {{ stat.currency_code|e }}</td><td>{{ stat.minutes ?? '—' }}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+      </section>
+    {% endif %}
     {% if sales.monitor %}
       <section class="card p-3 mb-3">
         <h2>{{ sales_monitor }}</h2>

@@ -44,6 +44,14 @@ $db->query("INSERT INTO oc_order SET order_id=46,store_id=0,order_status_id=17")
 $flow = Workflow::read([Workflow::KEY=>['assign'=>1,'pool'=>[1]],Sales::KEY=>['sequence'=>1,'supervisor'=>2,'api'=>1]]);
 $flow['callback']=17;
 Workflow::created($db,0,46,$flow,[]);
+$db->query("CREATE TEMPORARY TABLE oc_order_product (order_id INT,order_product_id INT,name VARCHAR(32),quantity INT)");
+$db->query("INSERT INTO oc_order_product VALUES(46,1,'Demo',2)");
+$editorSales=['editor'=>1,'checkout'=>1,'callback'=>17];
+$sample=$calls->agenda(0,['desk'=>'1','order'=>'46'],$zone,1,0,$editorSales)['current'];
+verify($sample['editable'] && (int)$sample['lines'][0]['quantity']===2,'card with products for open order');
+verify(!$calls->agenda(0,['desk'=>'1','order'=>'45'],$zone,1,0,$editorSales)['current']['editable'],'void order locked in card');
+try { Sales::settings(['sequence'=>1,'supervisor'=>1,'follow'=>90,'escalate'=>60]); verify(false,'bad delays'); }
+catch (InvalidArgumentException) {verify(true,'invalid escalation schedule rejected');}
 $sent = [];
 $send = function($job,$row) use (&$sent) {
 	$sent[] = [$job['kind'],(int)$row['manager_id']];
@@ -56,6 +64,11 @@ foreach ([1,31,35,121,122] as $age) {
 	verify(count($sent)===($age<30?0:($age<120?1:2)),"sequence minute $age");
 }
 verify($sent===[['follow',1],['escalate',2]],'SLA recipients and deduplication');
+$db->query("INSERT INTO oc_order SET order_id=39,store_id=0,order_status_id=17");
+Workflow::created($db,0,39,$flow,[]);
+$db->query("UPDATE oc_ocn_quick_order_flow SET created=UTC_TIMESTAMP()-INTERVAL 3 HOUR,first_action=UTC_TIMESTAMP() WHERE order_id=39");
+$runner->tick(0,$flow,$send);
+verify(count($sent)===2,'no escalation after first action');
 $key = bin2hex(random_bytes(24));
 putenv("OCN_QO_API_TOKEN_0=$key");
 $headers = ['REQUEST_METHOD'=>'POST','HTTPS'=>'on','HTTP_AUTHORIZATION'=>"Bearer $key"];
@@ -76,3 +89,27 @@ try {$desk->change(0,['sync'=>'46'],1,0,$sync);verify(false,'duplicate sync');} 
 $runner->tick(0,['crm'=>1]+$flow,$send);
 verify(end($sent)===['sync',1],'manual sync delivered to test callback');
 putenv('OCN_QO_CRM_URL_0');
+
+require "$package/catalog/controller/event/service.php";
+$event = new Opencart\Catalog\Controller\Extension\OcnQuickOrder\Event\Service($r);
+$r->get('config')->set('config_store_id',0);
+$r->get('session')->data['qo_handoff']=['store'=>0,'until'=>time()+60,'items'=>[123],'order'=>45];
+$args=[['store_id'=>0,'products'=>[['cart_id'=>'123']]]];
+$output=47;
+$event->link($route,$args,$output);
+$db->query("INSERT INTO oc_order SET order_id=47,store_id=0,order_status_id=5,total=333,currency_code='USD'");
+$summary=$desk->listing(0,[],[5],$zone,['dashboard'=>1]);
+foreach (['stats','trend'] as $part) {
+	$usd=array_filter($summary[$part],fn($row)=>$row['currency_code']==='USD');
+	verify(count($usd)===1 && (float)reset($usd)['revenue']===666.0 && (int)reset($usd)['paid']===1,"linked checkout in $part");
+}
+$db->query("INSERT INTO oc_order (order_id,store_id,currency_code)
+	SELECT 1000+a.n+10*b.n+100*c.n+1000*d.n+10000*e.n,88,IF(a.n<5,'USD','EUR')
+	FROM qo_digits a CROSS JOIN qo_digits b CROSS JOIN qo_digits c CROSS JOIN qo_digits d CROSS JOIN qo_digits e");
+$db->query("INSERT INTO oc_ocn_quick_order_flow (order_id,store_id,created)
+	SELECT order_id,store_id,UTC_TIMESTAMP() FROM oc_order WHERE store_id=88");
+$start=microtime(true);
+$bulk=$desk->listing(88,['page'=>'4000'],[5],$zone,['dashboard'=>1,'report'=>1]);
+verify($bulk['total']===100000 && count($bulk['rows'])===25 && $bulk['pages']===4000 && count($bulk['trend'])===2 &&
+	array_sum(array_column($bulk['stats'],'paid'))===100000 && (float)$bulk['trend'][0]['revenue']===10000000.0,
+	'100000 requests, staff, currencies, trend, page 4000, '.round(1000*(microtime(true)-$start)).' ms');

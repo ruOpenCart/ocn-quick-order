@@ -49,6 +49,7 @@
   function customer(item) {
     const modify = dialog.querySelector('[data-modify]')
     if (modify) {
+      modify.hidden = !item.editable
       modify.href = modify.dataset.modify + order + '#order-product'
       const lines = dialog.querySelector('[data-order-lines]')
       lines.replaceChildren()
@@ -58,6 +59,8 @@
         lines.append(li)
       }
     }
+    const checkout = dialog.querySelector('[data-issue=checkout]')
+    if (checkout) checkout.hidden = !item.editable
     const destination = dialog.querySelector('[data-destination]')
     if (destination) {
       destination.hidden = !item.checkout_id
@@ -268,6 +271,22 @@
   }
   for (const btn of desk.querySelectorAll('[data-sync]')) {
     btn.onclick = () => { if (confirm(btn.dataset.warning)) request(labels.work, new URLSearchParams({sync:btn.dataset.sync}), refresh) }
+  }
+  for (const button of desk.querySelectorAll('[data-export]')) {
+    button.onclick = () => {
+      const report = button.dataset.export
+      const table = desk.querySelector('[data-report="' + report + '"]')
+      const quote = cell => {
+        const value = cell.textContent.trim().replace(/[\r\n\t]/g, ' ')
+        return '"' + (/^[=+\-@]/.test(value) ? "'" : '') + value.replace(/"/g, '""') + '"'
+      }
+      const rows = Array.from(table.rows, row => Array.from(row.cells, quote).join(','))
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\r\n')], {type:'text/csv;charset=utf-8'}))
+      link.download = 'quick-order-' + report + '.csv'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+    }
   }
   const recover = desk.querySelector('[data-recover]')
   if (recover) recover.onclick = () => {
