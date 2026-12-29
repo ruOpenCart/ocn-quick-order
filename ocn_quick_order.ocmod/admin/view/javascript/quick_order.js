@@ -684,6 +684,9 @@
     }
   }
   if (calls) {
+    calls.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && event.target.matches('input')) event.preventDefault()
+    })
     part('outcome').addEventListener('change', syncDue)
     part('call-save').addEventListener('click', () => agenda(editing, true, 1))
     part('call-close').addEventListener('click', () => {
@@ -840,7 +843,8 @@
     event.preventDefault()
     loadJournal()
   })
-  journal.addEventListener('input', () => {
+  journal.addEventListener('input', event => {
+    if (event.target.form !== filters) return
     clearQueued()
     resetJournal()
   })
