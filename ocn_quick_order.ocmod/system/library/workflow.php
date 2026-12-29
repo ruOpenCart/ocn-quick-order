@@ -1,6 +1,8 @@
 <?php
 namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
+require_once __DIR__ . '/sales.php';
+
 final class Workflow {
 	public const KEY = 'module_quick_order_flow';
 	public const RULES = 'module_quick_order_rules';
@@ -51,9 +53,14 @@ final class Workflow {
 
 	public static function read(array $settings): array {
 		try {
-			return self::settings($settings[self::KEY] ?? []) + self::rules($settings[self::RULES] ?? []);
+			$sales = Sales::settings($settings[Sales::KEY] ?? []);
 		} catch (\InvalidArgumentException) {
-			return self::DEFAULTS + self::EXTENDED;
+			$sales = Sales::settings([]);
+		}
+		try {
+			return ['sales'=>$sales] + self::settings($settings[self::KEY] ?? []) + self::rules($settings[self::RULES] ?? []);
+		} catch (\InvalidArgumentException) {
+			return ['sales'=>Sales::settings([])] + self::DEFAULTS + self::EXTENDED;
 		}
 	}
 
@@ -95,7 +102,7 @@ final class Workflow {
 	}
 
 	public static function record(object $db, int $store, int $order, int $actor, string $action): void {
-		if (!in_array($action, ['owner','open','done','declined','later','missed','urgent','normal','tel','sip'], true)) {
+		if (!in_array($action, ['owner','open','done','declined','later','missed','urgent','normal','tel','sip','transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other'], true)) {
 			throw new \InvalidArgumentException();
 		}
 		$table = DB_PREFIX . 'ocn_quick_order_activity';
@@ -117,7 +124,7 @@ final class Workflow {
 		return (string)getenv('OCN_QO_CRM_URL_' . $store, true);
 	}
 
-	public static function created(object $db, int $store, int $order, array $flow, array $post): void {
+	public static function created(object $db, int $store, int $order, array $flow, array $post, ?\DateTimeZone $zone = null): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
 		$tags = $flow['utm'] && ($post['analytics'] ?? '') === '1' ? self::attribution($post) : [];
 		$utm = $tags ? $db->escape(json_encode($tags, JSON_UNESCAPED_UNICODE)) : '';
@@ -128,10 +135,13 @@ final class Workflow {
 			$db->query("INSERT INTO {$t}_job SET store_id=$store,order_id=$order,kind='created',channel='crm',
 				target='$target',available=UTC_TIMESTAMP(),updated=UTC_TIMESTAMP() ON DUPLICATE KEY UPDATE id=id");
 		}
+		$now = new \DateTimeImmutable('now',$zone);
+		if (isset($flow['sales'])) Sales::apply($db,$store,$order,$flow['sales'],'created',$now);
 		$minutes = (int)($flow['initial'] ?? 0);
 		if (!$flow['assign'] && !$minutes) return;
 		$ids = $flow['assign'] ? array_values(array_intersect($flow['pool'], array_keys(self::managers($db)))) : [];
-		if (!$ids && !$minutes) return;
+		if (isset($flow['sales'])) $ids = Sales::available($flow['sales'],$ids,$now);
+		if (!$ids && !$minutes && empty($flow['sales']['shifts'])) return;
 		$lock = hash('sha256',DB_DATABASE . ":$t:owners:$store");
 		$balance = !empty($flow['balanced']) && count($ids) > 1;
 		if ($balance && !$db->query("SELECT GET_LOCK('$lock',3) AS acquired")->row['acquired']) throw new \RuntimeException();

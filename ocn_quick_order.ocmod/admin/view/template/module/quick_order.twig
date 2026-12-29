@@ -228,6 +228,55 @@
               <output aria-live="polite" style="white-space:pre-line"></output>
             </fieldset>
             <div><a class="btn btn-primary" href="{{ desk }}">{{ text_desk }}</a></div>
+            {% set sales = flow.sales %}
+            {% set prefix = 'module_quick_order_sales' %}
+            <fieldset class="quick_order-extra">
+              <legend>{{ sales_title }}</legend>
+              <div class="row g-2">
+                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor'] %}
+                  <div class="col-md-6"><label class="form-check form-switch"><input class="form-check-input" data-flow type="checkbox" name="{{ prefix }}[{{ feature }}]" {% if sales[feature] %}checked{% endif %}/> {{ _context['sales_' ~ feature] }}</label></div>
+                {% endfor %}
+              </div>
+              <details class="mt-3"><summary>{{ sales_shifts }}</summary>
+                <p class="form-text">{{ sales_shift_help }}</p>
+                <label>{{ sales_late }}<input class="form-control" type="number" data-flow name="{{ prefix }}[late]" value="{{ sales.late }}" min="0" max="10080"/></label>
+                {% for i in 0..11 %}
+                  {% set shift = sales.roster[i] %}
+                  <div class="row g-2 border-top mt-2">
+                    {% for k in ['id','days','time','backup'] %}
+                      <label class="col-sm-3">{{ _context['sales_' ~ k] }}
+                        {% if k in ['id','backup'] %}
+                          <select class="form-select" data-flow name="{{ prefix }}[roster][{{ i }}][{{ k }}]"><option value="0">—</option>
+                            {% for id,name in pool %}<option value="{{ id }}" {% if id == shift[k] %}selected{% endif %}>{{ name|e }}</option>{% endfor %}
+                          </select>
+                        {% else %}
+                          <input class="form-control" data-flow name="{{ prefix }}[roster][{{ i }}][{{ k }}]" value="{{ shift[k]|default(k == 'days' ? '12345' : '09:00-18:00')|e }}"/>
+                        {% endif %}
+                      </label>
+                    {% endfor %}
+                  </div>
+                {% endfor %}
+              </details>
+              <details class="mt-3"><summary>{{ sales_automation }}</summary>
+                <p class="form-text">{{ sales_rule_help }}</p>
+                {% for i in 0..11 %}
+                  {% set rule = sales.rules[i] %}
+                  <div class="row g-2 mb-2">
+                    <label class="col-sm-4">{{ sales_if }}<select class="form-select" data-flow name="{{ prefix }}[rules][{{ i }}][type]">
+                      <option value="">—</option>{% for type in ['total','product','category','time','outcome'] %}<option value="{{ type }}" {% if rule.type == type %}selected{% endif %}>{{ _context['sales_' ~ type] }}</option>{% endfor %}
+                    </select></label>
+                    <label class="col-sm-4">{{ sales_value }}<input data-flow class="form-control" name="{{ prefix }}[rules][{{ i }}][value]" value="{{ rule.value|e }}"/></label>
+                    <label class="col-sm-4">{{ sales_then }}<select data-flow class="form-select" name="{{ prefix }}[rules][{{ i }}][action]">
+                      {% for action in ['urgent','normal'] %}<option value="{{ action }}" {% if rule.action == action %}selected{% endif %}>{{ _context['desk_' ~ action] }}</option>{% endfor %}
+                    </select></label>
+                  </div>
+                {% endfor %}
+              </details>
+              <details class="mt-3"><summary>{{ sales_templates }}</summary>
+                <p class="form-text">{{ sales_template_help }}</p>
+                {% for i in 0..2 %}<label class="d-block">{{ sales_message }} {{ i+1 }}<input class="form-control" data-flow name="{{ prefix }}[templates][]" maxlength="400" value="{{ sales.templates[i]|e }}"/></label>{% endfor %}
+              </details>
+            </fieldset>
             <fieldset class="quick_order-extra">
               <legend>{{ text_assign }}</legend>
               <div class="row g-3">

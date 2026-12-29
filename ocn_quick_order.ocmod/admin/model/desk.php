@@ -1,7 +1,7 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
-use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
+use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow, Sales};
 
 class Desk extends \Opencart\System\Engine\Model {
 	private function number(mixed $value): int {
@@ -25,7 +25,7 @@ class Desk extends \Opencart\System\Engine\Model {
 		WHERE o.store_id=$store";
 	}
 
-	public function listing(int $store, array $filters, array $completed, \DateTimeZone $zone): array {
+	public function listing(int $store, array $filters, array $completed, \DateTimeZone $zone, array $sales = []): array {
 		$manager = $filters['manager'] ?? '';
 		$state = $filters['state'] ?? '';
 		$page = max(1, min(100000, $this->number($filters['page'] ?? '1')));
@@ -69,7 +69,7 @@ class Desk extends \Opencart\System\Engine\Model {
 		return compact('priority','manager','state','page','pages','rows','stats','jobs','total');
 	}
 
-	public function change(int $store, array $post, int $actor = 0, int $repeat = 0): void {
+	public function change(int $store, array $post, int $actor = 0, int $repeat = 0, array $sales = []): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
 		if (isset($post['retry'])) {
 			$id = $this->number($post['retry']);
@@ -106,6 +106,7 @@ class Desk extends \Opencart\System\Engine\Model {
 				}
 				if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
 				Workflow::record($this->db,$store,$order,$actor,$action);
+				if (!$flag && $action !== 'owner') Sales::apply($this->db,$store,$order,$sales,$action,new \DateTimeImmutable('now',new \DateTimeZone($sales['zone'] ?? 'UTC')));
 				if (!$flag && $action !== 'owner') $this->db->query("UPDATE {$t}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
 			}
 			$this->db->query('COMMIT');

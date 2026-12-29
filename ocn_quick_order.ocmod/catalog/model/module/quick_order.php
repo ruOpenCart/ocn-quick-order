@@ -660,7 +660,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		if ($basket) unset($this->session->data['shipping_methods'], $this->session->data['payment_methods'], $this->session->data['order_id']);
 		$flow = Workflow::read($context['settings']);
 		try {
-			Workflow::created($this->db, $store, $orderId, $flow, $post);
+			Workflow::created($this->db, $store, $orderId, $flow, $post, new \DateTimeZone($this->config->get('config_timezone') ?: 'UTC'));
 		} catch (Throwable) {
 			$this->log->write('Quick Order: workflow unavailable for order #' . $orderId);
 		}

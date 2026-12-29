@@ -1,7 +1,7 @@
 <?php
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
 
-use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
+use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow, Sales};
 require_once dirname(__DIR__, 3) . '/system/library/workflow.php';
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
@@ -298,7 +298,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$base = 'user_token=' . $token . '&store_id=' . $id;
 		$url = fn($query) => $this->url->link(self::ROUTE . '.desk', $query);
 		try {
-			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone);
+			$sales = $this->workflow($id)['sales'];
+			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
+			$data['sales'] = $sales;
 		} catch (\Throwable) {
 			$this->response->setOutput($this->language->get('error_call'));
 			return;
@@ -332,9 +334,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput($this->load->view('extension/ocn_quick_order/module/desk', $data));
 	}
 
-	private function repeatDelay(int $id): int {
+	private function workflow(int $id): array {
 		$this->load->model('setting/setting');
-		return Workflow::read($this->model_setting_setting->getSetting('module_quick_order',$id))['repeat'];
+		return Workflow::read($this->model_setting_setting->getSetting('module_quick_order',$id));
 	}
 
 	public function probe(): void {
@@ -396,7 +398,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$id = $this->storeId();
 			if ($id < 0 || !isset($this->request->get['store_id']) || !$this->user->hasPermission('access','sale/order')) throw new \InvalidArgumentException();
 			$this->load->model('extension/ocn_quick_order/desk');
-			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post,(int)$this->user->getId(),$this->repeatDelay($id));
+			$flow = $this->workflow($id);
+			$flow['sales']['zone'] = $this->model_setting_setting->getValue('config_timezone',$id) ?: $this->config->get('config_timezone') ?: 'UTC';
+			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post,(int)$this->user->getId(),$flow['repeat'],$flow['sales']);
 			$json = ['success'=>true];
 		} catch (\Throwable) {
 			$json = ['error'=>$this->language->get('error_call')];
@@ -414,7 +418,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$this->load->model('setting/setting');
 			$zone = $this->model_setting_setting->getValue('config_timezone', $id) ?: $this->config->get('config_timezone') ?: 'UTC';
 			$this->load->model('extension/ocn_quick_order/calls');
-			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone), (int)$this->user->getId(),$this->repeatDelay($id));
+			$flow = $this->workflow($id);
+			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone), (int)$this->user->getId(),$flow['repeat'],$flow['sales']);
 		} catch (\InvalidArgumentException $e) {
 			$json = ['error' => $this->language->get('error_call')];
 		} catch (\Throwable $e) {
@@ -656,6 +661,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$settings[Fields::CUSTOM] = Fields::custom($custom);
 		try {
 			$baseFlow = Workflow::read($current);
+			$settings[Sales::KEY] = $baseFlow['sales'];
 			$settings[Workflow::KEY] = array_intersect_key($baseFlow, Workflow::DEFAULTS);
 			$settings[Workflow::RULES] = array_intersect_key($baseFlow, Workflow::EXTENDED);
 			if (isset($post[Workflow::KEY])) {
@@ -667,6 +673,15 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				$flow = Workflow::settings($draft);
 				if (array_diff($flow['pool'], array_keys(Workflow::managers($this->db)))) throw new \InvalidArgumentException();
 				$settings[Workflow::KEY] = $flow;
+				if (isset($post[Sales::KEY])) {
+					$sales = Sales::settings($post[Sales::KEY]);
+					if ($sales['shifts']) {
+						if (!$flow['assign'] || !$sales['roster']) throw new \InvalidArgumentException();
+						$roster = array_column($sales['roster'],'id');
+						if (array_diff($roster,$flow['pool']) || array_diff(array_filter(array_column($sales['roster'],'backup')),$roster)) throw new \InvalidArgumentException();
+					}
+					$settings[Sales::KEY] = $sales;
+				}
 				if (isset($post[Workflow::RULES])) $settings[Workflow::RULES] = Workflow::rules($post[Workflow::RULES]);
 			}
 		} catch (\InvalidArgumentException) {

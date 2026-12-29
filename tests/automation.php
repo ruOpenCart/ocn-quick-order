@@ -1,6 +1,6 @@
 <?php
 // Run through manager.php --protection on its disposable database only.
-use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow,Fields,Jobs};
+use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow,Fields,Jobs,Sales};
 require "$package/system/library/jobs.php";
 require "$package/admin/model/desk.php";
 $db->query("ALTER TABLE oc_order ADD total DECIMAL(12,4) DEFAULT 100, ADD currency_value DECIMAL(12,4) DEFAULT 2,
@@ -92,3 +92,25 @@ $db->query("INSERT INTO oc_order SET order_id=44,store_id=0");
 Workflow::created($db,0,44,$settings+['balanced'=>1,'initial'=>15],[]);
 $next=$db->query("SELECT manager_id,due_utc FROM oc_ocn_quick_order_call WHERE order_id=44")->row;
 verify((int)$next['manager_id']===2 && !empty($next['due_utc']),'least loaded manager and initial call');
+
+$now = new DateTimeImmutable('2026-12-28 09:00:00',new DateTimeZone('Europe/Paris'));
+$sales = Sales::settings(['shifts'=>1,'late'=>30,'roster'=>[
+	['id'=>1,'days'=>'12345','time'=>'09:00-18:00','backup'=>2],
+	['id'=>2,'days'=>'12345','time'=>'08:00-17:00']
+],'automation'=>1,'rules'=>[
+	['type'=>'total','value'=>'100','action'=>'urgent'],
+	['type'=>'time','value'=>'00:00-24:00','action'=>'normal']
+]]);
+verify(Sales::available($sales,[1,2],$now)===[1,2] && Sales::available($sales,[1,2],$now,1)===[2],'shift boundaries and backup');
+verify(!Sales::available($sales,[1,2],$now->modify('+5 days')) && !Sales::available($sales,[1,2],$now->modify('+9 hours')),'weekend and shift end');
+foreach ([['roster'=>[['id'=>1,'days'=>'0','time'=>'09:00-18:00']]],['rules'=>[['type'=>'total','action'=>'urgent','value'=>'1x']]],['late'=>10081]] as $invalid) {
+	try { Sales::settings($invalid); verify(false,'invalid settings'); } catch (InvalidArgumentException) { verify(true,'invalid sales settings rejected'); }
+}
+$db->query("UPDATE oc_ocn_quick_order_call SET manager_id=1,due_utc=UTC_TIMESTAMP()-INTERVAL 31 MINUTE WHERE order_id=44");
+for ($i=0;$i<2;$i++) {
+	Sales::transfer($db,0,$settings+['sales'=>$sales],$now);
+	Sales::apply($db,0,44,$sales,'created',$now);
+}
+verify($db->query("SELECT * FROM oc_ocn_quick_order_call WHERE manager_id=2 AND order_id=44")->num_rows===1 &&
+	$db->query("SELECT * FROM oc_ocn_quick_order_activity WHERE order_id=44 AND action='transfer'")->num_rows===1,'one overdue transfer');
+verify(array_column($db->query("SELECT action FROM oc_ocn_quick_order_activity WHERE order_id=44 AND action IN ('normal','urgent')")->rows,'action')===['urgent'],'first matching priority once');

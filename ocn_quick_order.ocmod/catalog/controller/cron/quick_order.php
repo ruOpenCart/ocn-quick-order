@@ -20,6 +20,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				if (empty($settings['module_quick_order_status'])) continue;
 				$flow = Workflow::read($settings);
 				$config = $model->getSetting('config',$store) + $base;
+				\Opencart\System\Library\Extension\OcnQuickOrder\Sales::transfer($this->db,$store,$flow,new \DateTimeImmutable('now',new \DateTimeZone($config['config_timezone'] ?? 'UTC')));
 				(new Jobs($this->db))->tick($store,$flow,function(array $job,array $row) use ($store,$flow,$config) {
 					$order = (int)$row['order_id'];
 					if ($job['channel'] === 'crm') {

@@ -1,7 +1,7 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
-use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
+use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow, Sales};
 require_once dirname(__DIR__, 2) . '/system/library/workflow.php';
 
 class Calls extends \Opencart\System\Engine\Model {
@@ -12,7 +12,7 @@ class Calls extends \Opencart\System\Engine\Model {
 		return (int)$value;
 	}
 
-	public function agenda(int $store, array $post, \DateTimeZone $zone, int $actor = 0, int $repeat = 0): array {
+	public function agenda(int $store, array $post, \DateTimeZone $zone, int $actor = 0, int $repeat = 0, array $sales = []): array {
 		$table = DB_PREFIX . 'ocn_quick_order_call';
 		$orders = DB_PREFIX . 'order';
 		$marks = DB_PREFIX . 'ocn_quick_order';
@@ -56,6 +56,10 @@ class Calls extends \Opencart\System\Engine\Model {
 					if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
 					$this->db->query("UPDATE {$marks}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
 					Workflow::record($this->db,$store,$order,$actor,$outcome);
+					if ($outcome === 'declined' && !empty($sales['report']) && in_array($post['reason'] ?? '',Sales::REASONS,true)) {
+						Workflow::record($this->db,$store,$order,$actor,$post['reason']);
+					}
+					Sales::apply($this->db,$store,$order,$sales,$outcome,new \DateTimeImmutable('now',$zone));
 					$this->db->query('COMMIT');
 				} catch (\Throwable $e) {
 					$this->db->query('ROLLBACK');
