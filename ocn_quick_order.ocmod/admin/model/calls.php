@@ -1,6 +1,9 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
+require_once dirname(__DIR__, 2) . '/system/library/workflow.php';
+
 class Calls extends \Opencart\System\Engine\Model {
 	private function number(mixed $value): int {
 		if (!is_string($value) || !preg_match('/^(0|[1-9]\d{0,9})$/D', $value) || (int)$value > 4294967295) {
@@ -14,15 +17,7 @@ class Calls extends \Opencart\System\Engine\Model {
 		$orders = DB_PREFIX . 'order';
 		$marks = DB_PREFIX . 'ocn_quick_order';
 		$journal = $marks . '_journal';
-		$users = DB_PREFIX . 'user';
-		$managers = [];
-		foreach ($this->db->query("SELECT u.user_id,u.username,g.permission FROM $users u JOIN {$users}_group g USING(user_group_id)
-			WHERE u.status=1 ORDER BY u.username")->rows as $user) {
-			$p = json_decode($user['permission'], true);
-			$route = 'extension/ocn_quick_order/module/quick_order';
-			if (in_array('sale/order', $p['access'] ?? [], true) && in_array($route, $p['access'] ?? [], true)
-				&& in_array($route, $p['modify'] ?? [], true)) $managers[(int)$user['user_id']] = $user['username'];
-		}
+		$managers = Workflow::managers($this->db);
 		$order = $this->number($post['order'] ?? '0');
 		$utc = new \DateTimeZone('UTC');
 		$current = null;
@@ -30,7 +25,8 @@ class Calls extends \Opencart\System\Engine\Model {
 			$key = "store_id=$store AND order_id=$order";
 			if (!$this->db->query("SELECT order_id FROM `$orders` WHERE $key AND (
 				EXISTS(SELECT 1 FROM $table WHERE $key) OR EXISTS(SELECT 1 FROM $journal WHERE $key AND result='created')
-				OR EXISTS(SELECT 1 FROM $marks WHERE $key))")->num_rows) throw new \InvalidArgumentException();
+				OR EXISTS(SELECT 1 FROM $marks WHERE $key)
+				OR EXISTS(SELECT 1 FROM {$marks}_flow WHERE $key))")->num_rows) throw new \InvalidArgumentException();
 			if (isset($post['save'])) {
 				$manager = $this->number($post['manager'] ?? '');
 				$revision = $this->number($post['revision'] ?? '');
@@ -56,6 +52,7 @@ class Calls extends \Opencart\System\Engine\Model {
 					$this->db->query("UPDATE $table SET $values,revision=revision+1 WHERE $key AND revision=$revision");
 				}
 				if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
+				$this->db->query("UPDATE {$marks}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
 			}
 			$current = $this->db->query("SELECT * FROM $table WHERE $key")->row;
 			if (!empty($current['due_utc'])) $current['due'] = (new \DateTimeImmutable($current['due_utc'], $utc))->setTimezone($zone)->format('Y-m-d\TH:i');

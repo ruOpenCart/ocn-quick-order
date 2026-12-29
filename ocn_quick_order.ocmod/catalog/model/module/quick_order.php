@@ -1,6 +1,9 @@
 <?php
 namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
+require_once dirname(__DIR__, 3) . '/system/library/workflow.php';
+
 use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use DomainException;
@@ -164,6 +167,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		foreach ($context['fields'] as $key => $field) {
 			$fields[$key] = [
 				'required' => (bool)$field['required'],
+				'kind' => $field['kind'] ?? 'text', 'mask' => $field['mask'] ?? '',
+				'depends' => $field['depends'] ?? '', 'equals' => $field['equals'] ?? '',
+				'options' => Fields::choices($field, $context['code']),
 				'label' => $field[$context['code']] ?? $field['en-gb'] ?? '',
 				'value' => $key === 'email' && $logged ? html_entity_decode($this->customer->getEmail(), ENT_QUOTES, 'UTF-8') : ''
 			];
@@ -185,6 +191,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'layout' => Appearance::layout($context['settings']) ?? Appearance::layout([]),
 			'appearance' => Appearance::read($context['settings']) ?? Appearance::read([]),
 			'appearance_locale' => $context['code'],
+			'flow' => Workflow::read($context['settings']),
 			'fields' => $fields
 		];
 	}
@@ -373,6 +380,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$errors = [];
 		$values = ['email' => $this->customer->isLogged() ? $this->customer->getEmail() : ''];
 		foreach ($fields as $key => $field) {
+			if (!empty($field['depends']) && ($values[$field['depends']] ?? '') !== $field['equals']) continue;
 			$raw = $post[$key] ?? '';
 			$value = is_string($raw) ? trim(htmlspecialchars_decode($raw, ENT_COMPAT)) : '';
 			$value = str_replace(["\r\n", "\r"], "\n", $value);
@@ -384,6 +392,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$invalid = $invalid || !filter_var($value, FILTER_VALIDATE_EMAIL)
 					|| strlen(htmlspecialchars($value, ENT_COMPAT, 'UTF-8')) > Fields::LIMITS[$key];
 			}
+			if (isset($field['kind']) && !Fields::accepts($field, $value)) $invalid = true;
 			if ($invalid) $errors[$key] = $this->language->get(isset(Fields::LIMITS[$key]) ? 'error_' . $key : 'error_extra');
 			$values[$key] = htmlspecialchars($value, ENT_COMPAT, 'UTF-8');
 		}
@@ -549,6 +558,12 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 
 		// Only the creator reaches this point. Retries return the saved receipt
 		// above, even while a slow mail server is still handling the first request.
+		$flow = Workflow::read($context['settings']);
+		try {
+			Workflow::created($this->db, $store, $orderId, $flow, $post);
+		} catch (Throwable) {
+			$this->log->write('Quick Order: workflow unavailable for order #' . $orderId);
+		}
 		$this->logConsent($orderId, $context, $name, $telephone, htmlspecialchars_decode($values['email'], ENT_COMPAT));
 		if ($rules['retention_days']) {
 			$days = $rules['retention_days'];
@@ -576,7 +591,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				Manager::failure($this->log, $orderId, 0, true);
 			}
 		}
-		return ['order_id' => $orderId];
+		$response = ['order_id' => $orderId];
+		if (($post['analytics'] ?? '') === '1' && ($flow['ga4'] || $flow['counter'])) {
+			$response['metrics'] = ['ga4'=>$flow['ga4'], 'counter'=>$flow['counter']];
+		}
+		return $response;
 	}
 
 	/** With OCN Privacy installed the consent joins its log with the text that was agreed to. A failure never undoes the order. */
@@ -636,7 +655,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		foreach ($context['fields'] as $key => $field) {
 			if (isset($field['en-gb']) && ($values[$key] ?? '') !== '') {
 				$label = $field[$context['code']] ?? $field['en-gb'];
-				$orderComment .= "\n" . htmlspecialchars($label, ENT_COMPAT, 'UTF-8') . ' — ' . $values[$key];
+				$orderComment .= "\n" . htmlspecialchars($label, ENT_COMPAT, 'UTF-8') . ' — ' . match ($field['kind']) {
+					'checkbox' => $context['code'] === 'ru-ru' ? 'Да' : 'Yes',
+					'select','radio' => htmlspecialchars(Fields::choices($field, $context['code'])[$values[$key]], ENT_COMPAT, 'UTF-8'),
+					default => $values[$key]
+				};
 			}
 		}
 		$order = [

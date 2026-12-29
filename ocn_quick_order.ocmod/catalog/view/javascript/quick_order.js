@@ -261,15 +261,37 @@
     }
     quantity.addEventListener('input', () => quote(200))
 
+    function dependencies() {
+      for (const group of form.querySelectorAll('[data-depends]')) {
+        const visible = contacts.some(input => input.name === group.dataset.depends && !input.disabled &&
+          input.value === group.dataset.equals && (input.tagName === 'SELECT' || input.checked))
+        group.hidden = !visible
+        for (const input of group.querySelectorAll('[data-qo-contact]')) input.disabled = !visible
+      }
+    }
+    dependencies()
     function validateContact(field) {
+      if (field.disabled) return
       const value = field.value.trim()
       let valid = !field.required || !!value
+      if (field.dataset.mask && value) valid = value.length === field.dataset.mask.length
       if (field.name === 'telephone') valid = /^\+?[\d ()-]+$/.test(value) && /^\d{7,15}$/.test(value.replace(/\D/g, ''))
       if (field.name === 'name') valid = /\p{L}/u.test(value) && !/[<>]/.test(value)
       field.setCustomValidity(valid ? '' : field.dataset.ocnRequiredMessage)
     }
     for (const input of contacts) {
       input.addEventListener('input', () => {
+        if (input.dataset.mask) {
+          const digits = input.value.replace(/\D/g, '').split('')
+          let text = ''
+          for (const char of input.dataset.mask) {
+            if (!digits.length) break
+            text += char === '#' ? digits.shift() : char
+          }
+          if (text.length === input.dataset.mask.lastIndexOf('#') + 1) text += input.dataset.mask.slice(text.length)
+          input.value = text
+        }
+        dependencies()
         validateContact(input)
         if (input.validity.valid) feedback(input, '')
       })
@@ -279,20 +301,31 @@
     form.addEventListener('submit', event => {
       event.preventDefault()
       if (saving || pending || !success.hidden || !changed.hidden) return
+      dependencies()
       contacts.forEach(validateContact)
       for (const field of [...contacts, agree]) {
         feedback(field, field.validity.valid ? '' : field.dataset.ocnRequiredMessage)
       }
-      const invalid = [...contacts, agree].find(field => !field.validity.valid)
+      const invalid = [...contacts, agree].find(field => !field.disabled && !field.validity.valid)
       if (invalid) {
         reveal(invalid)
         return
       }
       if (!signature || submit.disabled || !dialog.open) return
       const body = selection()
-      for (const input of contacts) body.set(input.name, input.value.trim())
+      for (const input of contacts) {
+        if (input.disabled || (['radio','checkbox'].includes(input.type) && !input.checked)) continue
+        body.set(input.name, input.value.trim())
+      }
       body.set('website', form.elements.namedItem('website')?.value || '')
       body.set('agree', agree.checked ? '1' : '0')
+      if (form.querySelector('[data-metrics]')?.checked) {
+        body.set('analytics', '1')
+        const query = new URLSearchParams(location.search)
+        for (const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term']) {
+          if (query.has(key)) body.set(key, query.get(key).slice(0, 80))
+        }
+      }
       body.set('signature', signature)
       // Keep the exact request in memory until its outcome is known, even across dialog closes.
       pending = body
@@ -334,7 +367,11 @@
         form.reset()
         form.hidden = true
         node('order').textContent = json.order_id
-        success.querySelector('p').textContent = json.success
+        success.querySelector('p').textContent = success.dataset?.message || json.success
+        if (json.metrics) {
+          try { if (json.metrics.ga4) window.gtag?.('event', 'quick_order_created') } catch {}
+          try { if (json.metrics.counter) window.ym?.(Number(json.metrics.counter), 'reachGoal', 'quick_order_created') } catch {}
+        }
         success.hidden = false
         success.focus()
         dialog.scrollTop = 0

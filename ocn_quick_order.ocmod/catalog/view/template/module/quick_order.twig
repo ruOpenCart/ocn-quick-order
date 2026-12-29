@@ -56,9 +56,22 @@
     } %}
     {% for key, field in fields %}
       {% set input = inputs[key]|default({label: field.label|e, type: 'text', autocomplete: 'off', size: 120, error: error_extra}) %}
-      <div>
-        <label class="form-label" for="input-qo-{{ key }}">{{ input.label }}{% if not field.required %} <small>({{ text_optional }})</small>{% endif %}</label>
-        {% if field.slots is defined %}
+      <div{% if field.depends %} data-depends="{{ field.depends|e }}" data-equals="{{ field.equals|e }}" hidden{% endif %}>
+        <label id="qo-label-{{ key }}" class="form-label" for="input-qo-{{ key }}">{{ input.label }}{% if not field.required %} <small>({{ text_optional }})</small>{% endif %}</label>
+        {% if field.kind == 'select' %}
+          <select id="input-qo-{{ key }}" class="form-select" name="{{ key }}" data-qo-contact data-ocn-required-message="{{ error_extra|e }}" {% if field.required %}required{% endif %}>
+            <option value="">—</option>
+            {% for value, caption in field.options %}<option value="{{ value }}">{{ caption|e }}</option>{% endfor %}
+          </select>
+        {% elseif field.kind == 'checkbox' %}
+          <input type="checkbox" class="form-check-input" id="input-qo-{{ key }}" name="{{ key }}" value="1" data-qo-contact data-ocn-required-message="{{ error_extra|e }}" {% if field.required %}required{% endif %}/>
+        {% elseif field.kind == 'radio' %}
+          <div role="radiogroup" aria-labelledby="qo-label-{{ key }}">
+          {% for value, caption in field.options %}
+            <label class="d-block"><input type="radio" class="form-check-input" {% if loop.first %}id="input-qo-{{ key }}"{% endif %} name="{{ key }}" value="{{ value }}" data-qo-contact data-ocn-required-message="{{ error_extra|e }}" {% if field.required %}required{% endif %}/> {{ caption|e }}</label>
+          {% endfor %}
+          </div>
+        {% elseif field.slots is defined %}
           <select id="input-qo-{{ key }}" name="{{ key }}" class="form-select" {% if field.required %}required{% endif %}
                   aria-describedby="qo-hours error-qo-{{ key }}" data-qo-contact data-ocn-required-message="{{ text_choose_slot|e }}">
             <option value="">{{ text_choose_slot }}</option>
@@ -75,7 +88,7 @@
           <textarea rows="3" id="input-qo-{{ key }}" name="{{ key }}" maxlength="{{ input.size }}" autocomplete="off" {% if field.required %}required{% endif %}
                     class="form-control" aria-describedby="error-qo-{{ key }}" data-qo-contact data-ocn-required-message="{{ input.error|e }}">{{ field.value|e }}</textarea>
         {% else %}
-          <input id="input-qo-{{ key }}" type="{{ input.type }}" name="{{ key }}" autocomplete="{{ input.autocomplete }}" maxlength="{{ input.size }}" {% if field.required %}required{% endif %}
+          <input id="input-qo-{{ key }}" type="{{ input.type }}" name="{{ key }}" autocomplete="{{ input.autocomplete }}" maxlength="{{ field.mask ? field.mask|length : input.size }}" {% if field.mask %}data-mask="{{ field.mask|e }}" placeholder="{{ field.mask|e }}"{% endif %} {% if field.required %}required{% endif %}
                  {% if key == 'callback_time' %}placeholder="{{ text_callback_example|e }}"{% endif %}
                  class="form-control" value="{{ field.value|e }}" aria-describedby="error-qo-{{ key }}" data-qo-contact data-ocn-required-message="{{ input.error|e }}"/>
         {% endif %}
@@ -94,6 +107,12 @@
       </div>
     {% endif %}
     <div>
+      {% if flow.utm or flow.counter or flow.ga4 %}
+        <label class="ocn-quick-order-agree">
+          <input class="form-check-input" type="checkbox" autocomplete="off" data-metrics/>
+          <span>{{ text_metrics|e }}</span>
+        </label>
+      {% endif %}
       <label class="ocn-quick-order-agree">
         <input id="input-qo-agree" type="checkbox" name="agree" value="1" required autocomplete="off" class="form-check-input" aria-describedby="error-qo-agree" data-ocn-required-message="{{ error_agree|e }}"/>
         <span>{{ text_agree }} <a href="{{ policy }}" target="_blank" rel="noopener noreferrer">{{ policy_title|e }}</a></span>
@@ -108,7 +127,7 @@
     <p id="qo-retry-message" role="alert" class="mb-0">{{ text_retry }}</p>
     <button type="button" class="btn btn-primary btn-lg" data-qo-retry aria-describedby="qo-retry-message">{{ button_retry }}</button>
   </div>
-  <div class="ocn-quick-order-success" role="status" data-qo-success tabindex="-1" hidden>
+  <div class="ocn-quick-order-success" role="status" data-qo-success data-message="{{ flow[appearance_locale]|default('')|e }}" tabindex="-1" hidden>
     <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
     <strong>{{ text_order_id }} <span data-qo-order></span></strong>
     <p class="mb-0"></p>

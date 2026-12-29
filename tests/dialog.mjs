@@ -44,7 +44,7 @@ const dialog = Object.assign(get('dialog'), {
 })
 nodes.set('ocn-quick-order-dialog', dialog)
 const form = Object.assign(get('ocn-quick-order-form'), {
-  querySelectorAll: selector => selector === '[data-qo-contact]' ? contacts : steps,
+  querySelectorAll: selector => selector === '[data-qo-contact]' ? contacts : selector === '[data-depends]' ? [] : steps,
   elements: { namedItem: get }, closest: () => dialog, action: 'submit', hidden: false,
   dataset: { token: 'original', quote: 'quote', product: '5' }
 })

@@ -1,6 +1,9 @@
 <?php
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
+require_once dirname(__DIR__, 3) . '/system/library/workflow.php';
+
 use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
@@ -24,6 +27,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	private const SETUP = ['legacy_kinds' => [self::HISTORY_KIND]];
 	// Install and editor setup share this list so existing stores acquire new events after a file update.
 	private const EVENTS = [
+		'ocn_quick_order_desk' => ['admin/view/common/column_left/before','extension/ocn_quick_order/event/order.menu'],
 		'ocn_quick_order_lists' => ['catalog/controller/common/header/after', 'extension/ocn_quick_order/event/button.listing'],
 		'ocn_quick_order_assets' => ['catalog/controller/product/product/before', 'extension/ocn_quick_order/event/button.assets'],
 		'ocn_quick_order_product' => ['catalog/view/product/product/after', 'extension/ocn_quick_order/event/button.inject'],
@@ -76,6 +80,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 
 		$this->load->model('setting/event');
 
+		$this->load->model('setting/cron');
+		$this->model_setting_cron->deleteCronByCode('ocn_quick_order');
 		foreach (array_keys(self::EVENTS) as $code) {
 			$this->model_setting_event->deleteEventByCode($code);
 		}
@@ -163,6 +169,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['visibility_sections'] = Visibility::SECTIONS;
 		$data['schedule'] = Schedule::read($settings) ?? Schedule::defaults();
 		$data['schedule_steps'] = Schedule::STEPS;
+		$data['flow'] = Workflow::read($settings);
+		$data['pool'] = ($this->user->hasPermission('access', 'sale/order') && $this->user->hasPermission('modify', self::ROUTE)) ? Workflow::managers($this->db) : [];
+		$data['desk'] = ($this->user->hasPermission('access', 'sale/order') && $this->user->hasPermission('modify', self::ROUTE)) ? $this->url->link(self::ROUTE . '.desk', $query, true) : '';
 		$data['custom_fields'] = Fields::custom($settings) ?? Fields::custom([]);
 		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
 		$data['protection'] = Protection::read($settings) ?? Protection::DEFAULTS;
@@ -265,6 +274,74 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$json = ['error' => $this->language->get('error_resend_unknown')];
 		}
 		$this->response->setOutput(json_encode($json, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+	}
+
+	public function desk(): void {
+		$this->load->language(self::ROUTE);
+		$id = $this->storeId();
+		$token = $this->session->data['user_token'] ?? '';
+		if ($id < 0 || !$token || ($this->request->get['user_token'] ?? '') !== $token
+			|| !$this->user->hasPermission('access', self::ROUTE) || !$this->user->hasPermission('modify', self::ROUTE)
+			|| !$this->user->hasPermission('access','sale/order')) {
+			$this->response->setOutput($this->language->get('error_permission'));
+			return;
+		}
+		$this->response->addHeader('Cache-Control: no-store');
+		$this->document->setTitle($this->language->get('text_desk'));
+		$this->load->model('setting/setting');
+		$this->load->model('setting/store');
+		$this->load->model('extension/ocn_quick_order/desk');
+		$settings = $this->model_setting_setting->getSetting('config', $id);
+		$zone = new \DateTimeZone($settings['config_timezone'] ?? $this->config->get('config_timezone') ?: 'UTC');
+		$completed = (array)($settings['config_complete_status'] ?? $this->config->get('config_complete_status'));
+		$base = 'user_token=' . $token . '&store_id=' . $id;
+		$url = fn($query) => $this->url->link(self::ROUTE . '.desk', $query);
+		try {
+			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone);
+		} catch (\Throwable) {
+			$this->response->setOutput($this->language->get('error_call'));
+			return;
+		}
+		$data['stores'] = [['store_id'=>0,'name'=>$this->config->get('config_name')]];
+		foreach ($this->model_setting_store->getStores() as $store) $data['stores'][] = $store;
+		$data['store_id'] = $id;
+		$data['token'] = $token;
+		$data['route'] = self::ROUTE . '.desk';
+		$data['pool'] = Workflow::managers($this->db);
+		$data['zone'] = $zone->getName();
+		$data['back'] = $this->url->link(self::ROUTE,$base);
+		$data['work'] = $this->url->link(self::ROUTE . '.work',$base,true);
+		$data['calls'] = $this->url->link(self::ROUTE . '.calls',$base,true);
+		$data['script'] = filemtime(dirname(__DIR__, 2) . '/view/javascript/desk.js');
+		$base .= '&state=' . $data['state'] . '&manager=' . $data['manager'];
+		$data['previous'] = $url($base . '&page=' . ($data['page'] - 1));
+		$data['next'] = $url($base . '&page=' . ($data['page'] + 1));
+		foreach ($data['stats'] as &$stat) {
+			$stat['revenue'] = number_format((float)$stat['revenue'], $this->currency->getDecimalPlace($stat['currency_code']), '.', ' ');
+		}
+		unset($stat);
+		foreach ($data['rows'] as &$row) {
+			$row['amount'] = number_format((float)$row['amount'], $this->currency->getDecimalPlace($row['currency_code']), '.', ' ');
+			$row['href'] = $this->url->link('sale/order.info','user_token=' . $token . '&order_id=' . (int)$row['order_id']);
+		}
+		unset($row);
+		$data['ocn_notice'] = (require DIR_EXTENSION . 'ocn_quick_order/system/library/kit/notice.php')((string)$this->config->get('config_language_admin'));
+		foreach (['header','column_left','footer'] as $name) $data[$name] = $this->load->controller('common/' . $name);
+		$this->response->setOutput($this->load->view('extension/ocn_quick_order/module/desk', $data));
+	}
+
+	public function work(): void {
+		if (!$this->allowed(true)) return;
+		try {
+			$id = $this->storeId();
+			if ($id < 0 || !isset($this->request->get['store_id']) || !$this->user->hasPermission('access','sale/order')) throw new \InvalidArgumentException();
+			$this->load->model('extension/ocn_quick_order/desk');
+			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post);
+			$json = ['success'=>true];
+		} catch (\Throwable) {
+			$json = ['error'=>$this->language->get('error_call')];
+		}
+		$this->response->setOutput(json_encode($json));
 	}
 
 	public function calls(): void {
@@ -508,15 +585,31 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$current = $this->model_setting_setting->getSetting('module_quick_order', $id);
 		$settings['module_quick_order_customer_status'] = $post['module_quick_order_customer_status']
 			?? $current['module_quick_order_customer_status'] ?? '0';
-		$custom = array_key_exists(Fields::CUSTOM, $post) ? $post : $current;
+		$custom = array_key_exists(Fields::CUSTOM, $post) ? [Fields::CUSTOM=>$post[Fields::CUSTOM]] : $current;
 		if (isset($post[Fields::CUSTOM]) && is_array($post[Fields::CUSTOM])) {
 			foreach ($post[Fields::CUSTOM] as $key => $row) {
-				foreach (['ru-ru','en-gb'] as $lang) {
+				foreach (['ru-ru','en-gb','options_ru','options_en'] as $lang) {
 					if (is_string($row[$lang] ?? null)) $custom[Fields::CUSTOM][$key][$lang] = htmlspecialchars_decode($row[$lang], ENT_COMPAT);
 				}
 			}
 		}
 		$settings[Fields::CUSTOM] = Fields::custom($custom);
+		try {
+			$settings[Workflow::KEY] = Workflow::read($current);
+			if (isset($post[Workflow::KEY])) {
+				if (!$this->user->hasPermission('access','sale/order')) throw new \InvalidArgumentException();
+				$draft = $post[Workflow::KEY];
+				foreach (['ru-ru','en-gb'] as $lang) {
+					if (is_string($draft[$lang] ?? null)) $draft[$lang] = htmlspecialchars_decode($draft[$lang], ENT_COMPAT);
+				}
+				$flow = Workflow::settings($draft);
+				if (array_diff($flow['pool'], array_keys(Workflow::managers($this->db)))) throw new \InvalidArgumentException();
+				$settings[Workflow::KEY] = $flow;
+			}
+		} catch (\InvalidArgumentException) {
+			$this->response->setOutput(json_encode(['error'=>['warning'=>$this->language->get('error_flow')]]));
+			return;
+		}
 		$settings[Visibility::KEY] = Visibility::read(array_key_exists(Visibility::KEY, $post) ? $post : $current);
 		$settings[Schedule::KEY] = Schedule::read(array_key_exists(Schedule::KEY, $post) ? $post : $current);
 		$settings[Appearance::LAYOUT_KEY] = Appearance::layout(array_key_exists(Appearance::LAYOUT_KEY, $post) ? $post : $current);
@@ -554,6 +647,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		}
 
 		$settings['module_quick_order_fields'] = Fields::read($settings);
+		$settings[Fields::VARIANTS] = $settings[Fields::CUSTOM];
+		$settings[Fields::CUSTOM] = Fields::legacy($settings[Fields::VARIANTS]);
 		$addresses = array_map('trim', explode(',', $settings['module_quick_order_manager_emails']));
 		$settings['module_quick_order_manager_emails'] = implode(', ', array_unique($addresses));
 		$model->ensureTable();
@@ -578,6 +673,10 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	private function setup(): void {
 		$this->load->model('extension/ocn_quick_order/quick_order');
 		$this->model_extension_ocn_quick_order_quick_order->ensureTable();
+		$this->load->model('setting/cron');
+		if (!$this->model_setting_cron->getCronByCode('ocn_quick_order')) {
+			$this->model_setting_cron->addCron('ocn_quick_order','OCN Quick Order','minute','extension/ocn_quick_order/cron/quick_order',true);
+		}
 		$this->model_extension_ocn_quick_order_quick_order->ensureCallbackStatus();
 	}
 

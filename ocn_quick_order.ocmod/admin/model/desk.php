@@ -1,0 +1,107 @@
+<?php
+namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
+
+use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
+
+class Desk extends \Opencart\System\Engine\Model {
+	private function number(mixed $value): int {
+		if (!is_string($value) || !preg_match('/^(0|[1-9]\d{0,9})$/D', $value) || (int)$value > 4294967295) throw new \InvalidArgumentException();
+		return (int)$value;
+	}
+
+	/** Use the order as the unique source of totals, never the event count. */
+	private function source(int $store): string {
+		$t = DB_PREFIX . 'ocn_quick_order';
+		$order = DB_PREFIX . 'order';
+		return " FROM `$order` o INNER JOIN (
+			SELECT order_id FROM $t WHERE store_id=$store AND order_id>0
+			UNION SELECT order_id FROM {$t}_call WHERE store_id=$store
+			UNION SELECT order_id FROM {$t}_flow WHERE store_id=$store
+		) q ON q.order_id=o.order_id
+		LEFT JOIN {$t}_call c ON c.order_id=o.order_id AND c.store_id=o.store_id
+		LEFT JOIN {$t}_flow f ON f.order_id=o.order_id AND f.store_id=o.store_id
+		WHERE o.store_id=$store";
+	}
+
+	public function listing(int $store, array $filters, array $completed, \DateTimeZone $zone): array {
+		$manager = $filters['manager'] ?? '';
+		$state = $filters['state'] ?? '';
+		$page = max(1, min(100000, $this->number($filters['page'] ?? '1')));
+		$sql = $this->source($store);
+		if ($manager !== '') $sql .= ' AND COALESCE(c.manager_id,0)=' . $this->number($manager);
+		$sql .= match ($state) {
+			'' => '',
+			'new' => " AND (c.order_id IS NULL OR (c.outcome='open' AND f.first_action IS NULL AND c.note='' AND c.due_utc IS NULL))",
+			'late' => ' AND c.due_utc < UTC_TIMESTAMP()',
+			'next' => ' AND c.due_utc >= UTC_TIMESTAMP()',
+			'done' => " AND c.outcome IN ('done','declined')",
+			default => throw new \InvalidArgumentException()
+		};
+		$paid = implode(',', array_filter(array_map('intval', $completed))) ?: '-1';
+		$stats = $this->db->query("SELECT COALESCE(c.manager_id,0) AS owner,o.currency_code,COUNT(*) AS orders,
+			SUM(o.order_status_id IN ($paid)) AS paid,
+			SUM(IF(o.order_status_id IN ($paid),ROUND(o.total*o.currency_value,4),0)) AS revenue,
+			ROUND(AVG(TIMESTAMPDIFF(SECOND,f.created,f.first_action))/60,1) AS minutes
+			$sql GROUP BY COALESCE(c.manager_id,0),o.currency_code ORDER BY orders DESC")->rows;
+		$total = 0;
+		foreach ($stats as &$stat) {
+			$total += (int)$stat['orders'];
+			$stat['rate'] = round(100 * $stat['paid'] / $stat['orders'], 1);
+		}
+		$pages = max(1, (int)ceil($total / 25));
+		$page = min($page, $pages);
+		$offset = ($page - 1) * 25;
+		$rows = $this->db->query("SELECT o.order_id,o.date_added,o.currency_code,ROUND(o.total*o.currency_value,4) AS amount,
+			c.manager_id,c.outcome,c.revision,c.due_utc,c.due_utc<UTC_TIMESTAMP() AS late,f.utm
+			$sql ORDER BY late DESC,c.due_utc IS NULL,c.due_utc,o.order_id DESC LIMIT $offset,25")->rows;
+		foreach ($rows as &$row) {
+			if ($row['due_utc']) $row['due'] = (new \DateTimeImmutable($row['due_utc'], new \DateTimeZone('UTC')))->setTimezone($zone)->format('Y-m-d H:i');
+			$row['tags'] = json_decode($row['utm'] ?? '', true) ?: [];
+		}
+		$table = DB_PREFIX . 'ocn_quick_order_job';
+		$jobs = $this->db->query("SELECT id,order_id,channel,kind,state,code,attempts,updated FROM $table
+			WHERE store_id=$store ORDER BY state IN ('failed','unknown') DESC,id DESC LIMIT 50")->rows;
+		return compact('manager','state','page','pages','rows','stats','jobs','total');
+	}
+
+	public function change(int $store, array $post): void {
+		$t = DB_PREFIX . 'ocn_quick_order';
+		if (isset($post['retry'])) {
+			$id = $this->number($post['retry']);
+			$this->db->query("UPDATE {$t}_job SET state='pending',available=UTC_TIMESTAMP(),updated=UTC_TIMESTAMP()
+				WHERE store_id=$store AND id=$id AND state IN ('failed','unknown') AND attempts<8");
+			if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
+			return;
+		}
+		$action = $post['action'] ?? '';
+		$items = $post['items'] ?? [];
+		if (!is_array($items) || !$items || count($items)>25 || !in_array($action, ['owner','done','declined'], true)) throw new \InvalidArgumentException();
+		$owner = $this->number($post['owner'] ?? '0');
+		if ($owner && !isset(Workflow::managers($this->db)[$owner])) throw new \InvalidArgumentException();
+		$this->db->query('START TRANSACTION');
+		try {
+			ksort($items, SORT_NUMERIC);
+			foreach ($items as $id => $version) {
+				$order = $this->number((string)$id);
+				$revision = $this->number($version);
+				$key = "store_id=$store AND order_id=$order";
+				$current = $this->db->query("SELECT c.revision " . $this->source($store) . " AND o.order_id=$order FOR UPDATE")->row;
+				if (!$current || (int)$current['revision'] !== $revision) throw new \InvalidArgumentException();
+				$values = $action === 'owner' ? "manager_id=$owner" : "outcome='$action',due_utc=NULL";
+				if ($revision) {
+					$this->db->query("UPDATE {$t}_call SET $values, revision=revision+1 WHERE $key AND revision=$revision");
+				} else {
+					$status = $action === 'owner' ? 'open' : $action;
+					$id = $action === 'owner' ? $owner : 0;
+					$this->db->query("INSERT INTO {$t}_call SET store_id=$store,order_id=$order,manager_id=$id,outcome='$status',note='',revision=1");
+				}
+				if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
+				if ($action !== 'owner') $this->db->query("UPDATE {$t}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
+			}
+			$this->db->query('COMMIT');
+		} catch (\Throwable $e) {
+			$this->db->query('ROLLBACK');
+			throw $e;
+		}
+	}
+}

@@ -1,0 +1,105 @@
+{{ header }}{{ column_left }}
+<div id="content">
+  {{ ocn_notice }}
+  <main class="container-fluid py-3" id="qo-desk" data-work="{{ work|e }}" data-calls="{{ calls|e }}" data-failed="{{ error_call|e }}" data-confirm="{{ confirm_batch|e }}" data-retry="{{ confirm_retry|e }}">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <h1 class="mb-0">{{ text_desk }} <span class="badge text-bg-light">{{ total }}</span></h1>
+      <a href="{{ back }}" class="btn btn-light">{{ heading_title }}</a>
+    </div>
+    <div class="alert alert-danger" role="alert" hidden></div>
+    <form method="get" action="index.php" class="card p-3 mb-3">
+      <input type="hidden" name="route" value="{{ route|e }}"/><input type="hidden" name="user_token" value="{{ token|e }}"/>
+      <div class="row g-2 align-items-end">
+        <label class="col-md-4">{{ entry_store }}<select name="store_id" class="form-select">
+          {% for store in stores %}<option value="{{ store.store_id }}"{% if store.store_id == store_id %} selected{% endif %}>{{ store.name|e }}</option>{% endfor %}
+        </select></label>
+        <label class="col-md-3">{{ text_call_owner }}<select name="manager" class="form-select">
+          <option value="">{{ desk_all }}</option>
+          <option value="0"{% if manager is same as('0') %} selected{% endif %}>{{ text_call_unassigned }}</option>
+          {% for id,name in pool %}<option value="{{ id }}"{% if manager == id %} selected{% endif %}>{{ name|e }}</option>{% endfor %}
+        </select></label>
+        <label class="col-md-3">{{ desk_state }}<select name="state" class="form-select">
+          <option value="">{{ desk_all }}</option>
+          {% for key in ['new','late','next','done'] %}<option value="{{ key }}"{% if state == key %} selected{% endif %}>{{ _context['desk_' ~ key] }}</option>{% endfor %}
+        </select></label>
+        <div class="col-md-2"><button class="btn btn-primary w-100">{{ button_journal_apply }}</button></div>
+      </div>
+    </form>
+    <form data-batch class="card p-3 mb-3">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead><tr><th><input type="checkbox" class="form-check-input" data-all aria-label="{{ desk_select|e }}"/></th>
+            <th>{{ desk_order }}</th><th>{{ desk_total }}</th><th>{{ text_call_owner }}</th><th>{{ text_call_result }}</th><th>{{ text_call_date }} · {{ zone|e }}</th><th></th></tr></thead>
+          <tbody>
+          {% for row in rows %}
+            <tr{% if row.late %} class="table-danger"{% endif %}>
+              <td><input type="checkbox" class="form-check-input" name="items[{{ row.order_id }}]" value="{{ row.revision|default(0) }}" aria-label="{{ desk_order }} #{{ row.order_id }}"/></td>
+              <td><a target="_blank" rel="noopener noreferrer" href="{{ row.href }}">#{{ row.order_id }} ↗</a><br/>{{ row.date_added }}
+                {% if row.tags %}<details><summary>UTM</summary>{% for tag,value in row.tags %}<div>{{ tag|e }} · {{ value|e }}</div>{% endfor %}</details>{% endif %}
+              </td>
+              <td>{{ row.amount }} {{ row.currency_code|e }}</td>
+              <td>{{ pool[row.manager_id]|default(text_call_unassigned)|e }}</td>
+              <td>{{ _context['text_call_' ~ row.outcome]|default(desk_new) }}</td>
+              <td>{% if row.late %}{{ text_call_late }} · {% endif %}{{ row.due|default('—') }}</td>
+              <td><button class="btn btn-outline-primary btn-sm" data-edit="{{ row.order_id }}" type="button">{{ text_call_edit }}</button></td>
+            </tr>
+          {% else %}<tr><td colspan="7">{{ text_journal_empty }}</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <select class="form-select w-auto" name="action" aria-label="{{ desk_batch }}">
+          <option value="owner">{{ desk_assign }}</option><option value="done">{{ text_call_done }}</option><option value="declined">{{ text_call_declined }}</option>
+        </select>
+        <select class="form-select w-auto" name="owner" aria-label="{{ text_call_owner }}">
+          <option value="0">{{ text_call_unassigned }}</option>
+          {% for id,name in pool %}<option value="{{ id }}">{{ name|e }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-primary" disabled>{{ desk_batch }}</button>
+        <span class="ms-auto">{{ page }} / {{ pages }}</span>
+        {% if page > 1 %}<a class="btn btn-light" href="{{ previous }}">{{ button_journal_prev }}</a>{% endif %}
+        {% if page < pages %}<a class="btn btn-light" href="{{ next }}">{{ button_journal_next }}</a>{% endif %}
+      </div>
+    </form>
+    <section class="card p-3 mb-3">
+      <h2>{{ desk_sales }}</h2>
+      <p>{{ help_sales }}</p>
+      <div class="table-responsive"><table class="table">
+        <thead><tr><th>{{ text_call_owner }}</th><th>{{ desk_count }}</th><th>{{ desk_paid }}</th><th>{{ desk_share }}</th><th>{{ desk_revenue }}</th><th>{{ desk_minutes }}</th></tr></thead>
+        <tbody>{% for stat in stats %}<tr>
+          <td>{{ pool[stat.owner]|default(text_call_unassigned)|e }}</td><td>{{ stat.orders }}</td><td>{{ stat.paid }}</td><td>{{ stat.rate }} %</td><td>{{ stat.revenue }} {{ stat.currency_code|e }}</td><td>{{ stat.minutes ?? '—' }}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    <details class="card p-3">
+      <summary class="fw-bold">{{ desk_jobs }}</summary>
+      <div class="table-responsive"><table class="table">
+        <thead><tr><th>{{ desk_order }}</th><th>{{ desk_channel }}</th><th>{{ desk_state }}</th><th>{{ desk_tries }}</th><th>UTC</th><th></th></tr></thead>
+        <tbody>{% for job in jobs %}<tr>
+          <td>#{{ job.order_id }}</td><td>{{ job.channel|e }} · {{ _context['job_' ~ job.kind] }}</td>
+          <td>{{ _context['job_' ~ job.state] }} {% if job.code %}({{ job.code }}){% endif %}</td>
+          <td>{{ job.attempts }}</td><td>{{ job.updated }}</td>
+          <td>{% if job.state in ['failed','unknown'] and job.attempts < 8 %}<button type="button" class="btn btn-outline-primary" data-again="{{ job.id }}">{{ desk_retry }}</button>{% endif %}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+    <dialog class="rounded border-0 shadow" style="width:min(32rem,95vw)" aria-labelledby="qo-title">
+      <form data-call>
+        <h2 id="qo-title"></h2>
+        <div role="alert" hidden class="alert alert-danger"></div>
+        <label class="d-block mb-2">{{ text_call_owner }}<select name="manager" class="form-select">
+          <option value="0">{{ text_call_unassigned }}</option>{% for id,name in pool %}<option value="{{ id }}">{{ name|e }}</option>{% endfor %}
+        </select></label>
+        <label class="d-block mb-2">{{ text_call_result }}<select name="outcome" class="form-select">
+          {% for key in ['open','missed','later','done','declined'] %}<option value="{{ key }}">{{ _context['text_call_' ~ key] }}</option>{% endfor %}
+        </select></label>
+        <label class="d-block mb-2">{{ text_call_date }} · {{ zone|e }}<input class="form-control" name="due" type="datetime-local"/></label>
+        <label class="d-block mb-2">{{ text_call_note }}<textarea class="form-control" name="note" maxlength="1000" rows="4"></textarea></label>
+        <button class="btn btn-primary">{{ button_save }}</button>
+        <button type="button" class="btn btn-light" data-close>{{ button_cancel }}</button>
+      </form>
+    </dialog>
+  </main>
+</div>
+<script src="../extension/ocn_quick_order/admin/view/javascript/desk.js?v={{ script }}"></script>
+{{ footer }}

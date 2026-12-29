@@ -921,7 +921,21 @@
       dirtyLabel.hidden = saved === snapshot()
     })
   }
-  const snapshot = () => JSON.stringify([ ...extras.flatMap(row => row.captions.map(input => input.value)),visibility.map(input => input.type === 'checkbox' ? input.checked : input.value), status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
+  const extended = [...form.querySelectorAll('[data-variants] input, [data-variants] textarea, [data-variants] select, [data-flow]')]
+  for (const box of form.querySelectorAll('[data-variants]')) {
+    const update = () => {
+      const kind = box.querySelector('[data-kind]').value
+      for (const item of box.querySelectorAll('[data-choice-box]')) item.hidden = !['radio','select'].includes(kind)
+      box.querySelector('[data-mask-box]').hidden = kind !== 'text'
+      box.querySelector('[data-when-box]').hidden = !box.querySelector('[data-depends]').value
+    }
+    box.addEventListener('change', update)
+    update()
+  }
+  for (const input of extended) input.addEventListener('input', () => {
+    dirtyLabel.hidden = saved === snapshot()
+  })
+  const snapshot = () => JSON.stringify([ ...extended.map(input => input.type === 'checkbox' ? input.checked : input.value), ...extras.flatMap(row => row.captions.map(input => input.value)),visibility.map(input => input.type === 'checkbox' ? input.checked : input.value), status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
     ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
     schedule.checked, ...dayFields.map(field => field.value),
     customerStatus.checked, managerStatus.checked, ...managerFields.map(field => field.value),
@@ -1051,6 +1065,10 @@
       return
     }
     const body = new FormData(form)
+    for (const input of extended) {
+      if (input.type === 'checkbox' && !input.name.endsWith('[]')) body.set(input.name, input.checked ? '1' : '0')
+      if (input.closest('[data-variants] label[hidden]')) body.set(input.name, '')
+    }
     body.set(schedule.name, schedule.checked ? '1' : '0')
     body.set(customerStatus.name, customerStatus.checked ? '1' : '0')
     // Unchecked and disabled switches are absent from FormData.

@@ -1,6 +1,9 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
+require_once dirname(__DIR__, 2) . '/system/library/workflow.php';
+
 use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
@@ -302,6 +305,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	 */
 	public function uninstall(): void {
 		if ($this->purge()) {
+			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_job");
+			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_flow");
 			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_call");
 			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_consent");
 			$this->db->query("DROP TABLE IF EXISTS `" . DB_PREFIX . "ocn_quick_order`");
@@ -316,6 +321,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			note TEXT NOT NULL, due_utc DATETIME NULL, revision INT UNSIGNED NOT NULL,
 			PRIMARY KEY (store_id,order_id), KEY agenda (store_id,due_utc)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+		Workflow::install($this->db);
 		Protection::install($this->db);
 		Journal::install($this->db);
 		$this->db->query("CREATE TABLE IF NOT EXISTS " . DB_PREFIX . "ocn_quick_order (

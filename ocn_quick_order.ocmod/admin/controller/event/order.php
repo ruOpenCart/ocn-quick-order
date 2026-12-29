@@ -2,6 +2,16 @@
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Event;
 
 class Order extends \Opencart\System\Engine\Controller {
+	public function menu(string &$route, array &$data): void {
+		$module = 'extension/ocn_quick_order/module/quick_order';
+		if (empty($this->session->data['user_token']) || !$this->user->hasPermission('access', $module)
+			|| !$this->user->hasPermission('modify', $module) || !$this->user->hasPermission('access', 'sale/order')) return;
+		$this->load->language($module, 'qo_desk');
+		$data['menus'][] = ['id'=>'menu-quick-orders', 'icon'=>'fa-solid fa-headset', 'children'=>[],
+			'name'=>$this->language->get('qo_desk_text_desk'),
+			'href'=>$this->url->link($module . '.desk','user_token=' . $this->session->data['user_token'] . '&store_id=0')];
+	}
+
 	/** The same order list template serves initial loads, filters and AJAX pagination. */
 	public function badge(string &$route, array &$data): void {
 		if (empty($data['orders'])) return;

@@ -72,6 +72,10 @@ class Manager extends \Opencart\System\Engine\Model {
 		return $this->deliver($orderId, [$address], $store, $message, $config, true);
 	}
 
+	public function reminder(int $order, string $email, string $text, array $config): bool {
+		return $this->deliver($order, [$email], $this->storeName($config), ['subject'=>'Quick Order #' . $order,'body'=>$text], $config, false) === 'sent';
+	}
+
 	private function deliver(int $orderId, array $emails, string $store, array $message, array $config, bool $customer): string {
 		$get = fn(string $key) => $config[$key] ?? $this->config->get($key);
 		$engine = (string)$get('config_mail_engine');
