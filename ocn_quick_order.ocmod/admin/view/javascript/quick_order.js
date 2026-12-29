@@ -50,7 +50,7 @@
     message.hidden = !content
   }
 
-  const fields = [...form.querySelectorAll('[data-field]')]
+  const fields = [...form.querySelectorAll('select[data-field]')]
   const extras = [...form.querySelectorAll('[data-extra]')].map(row => ({
     enabled: row.querySelector('[data-flag="enabled"]'),
     required: row.querySelector('[data-flag="required"]'),
@@ -513,7 +513,15 @@
   let savedDays = Number(retention?.defaultValue || 0)
   const journalDays = form.querySelector('#input-journal_days')
   let savedJournalDays = journalDays.valueAsNumber
-  const snapshot = () => JSON.stringify([status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
+  const visibility = [...form.querySelectorAll('#quick_order-visibility input, #quick_order-visibility select, #quick_order-visibility textarea')]
+  const visibilityError = form.querySelector('#error-visibility')
+  for (const input of visibility) {
+    input.addEventListener('input', () => {
+      visibilityError.hidden = message.hidden = true
+      dirtyLabel.hidden = saved === snapshot()
+    })
+  }
+  const snapshot = () => JSON.stringify([visibility.map(input => input.type === 'checkbox' ? input.checked : input.value), status.checked, purge.checked, ...fields.map(field => field.value), ...design.map(field => field.value),
     ...extras.flatMap(row => [row.enabled.checked, row.required.checked, row.sort.value]),
     schedule.checked, ...dayFields.map(field => field.value),
     customerStatus.checked, managerStatus.checked, ...managerFields.map(field => field.value),
@@ -563,7 +571,9 @@
     designError.textContent = errors.appearance || ''
     designError.hidden = !errors.appearance
     const badDesign = design.find(field => field.getAttribute('aria-invalid') === 'true')
-    const target = first || (errors.fields ? invalid?.sort || fieldsError : manager || (errors.appearance ? badDesign || designError : protection))
+    visibilityError.hidden = !errors.visibility
+    visibilityError.textContent = errors.visibility || ''
+    const target = first || (errors.visibility && visibilityError) || (errors.fields ? invalid?.sort || fieldsError : manager || (errors.appearance ? badDesign || designError : protection))
     const panel = target?.closest('[role="tabpanel"]')
     showTab(panel ? document.getElementById(panel.getAttribute('aria-labelledby')) : tabs[0])
     notify(errors.warning || (target ? '' : text.errorSave), 'danger')

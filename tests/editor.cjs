@@ -17,6 +17,8 @@ $root = $argv[2];
 require "$root/admin/model/quick_order.php";
 require "$root/system/library/appearance.php";
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
+require "$root/system/library/visibility.php";
+use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 require "$root/system/library/fields.php";
 require "$root/system/library/schedule.php";
 require "$root/system/library/protection.php";
@@ -42,6 +44,7 @@ foreach ($codes as $code) {
     }
     foreach (['edit', 'read'] as $mode) {
         $pages[$code][$mode] = $twig->render('editor', [
+            'visibility' => Visibility::defaults(), 'visibility_sections' => Visibility::SECTIONS,
             'appearance_options' => Appearance::OPTIONS, 'appearance' => Appearance::read([]),
             'appearance_defaults' => $designDefaults, 'appearance_language' => $code, 'can_edit_appearance' => $mode === 'edit',
             'manager_tags' => $tags, 'manager_defaults' => $defaults,
@@ -137,6 +140,7 @@ async function run() {
       const url = new URL(request.url())
       if (url.origin !== 'https://quick-order.invalid') return route.abort()
       if (request.method() === 'POST') {
+        if (url.pathname === '/save') return route.fulfill({ json: { error: { visibility: 'Invalid IDs' } } })
         if (url.pathname === '/journal') {
           const data = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData()
           const selected = data.get('result') === 'stock'
@@ -164,6 +168,26 @@ async function run() {
         await page.goto('https://quick-order.invalid/' + lang + '/' + mode)
         await page.locator('#quick_order-tab-general').press('ArrowRight')
         await page.keyboard.press('ArrowRight')
+        const panel = page.locator('#quick_order-visibility')
+        await panel.waitFor()
+        assert.equal(await panel.locator('input:checked').count(), 8)
+        assert.equal(await panel.locator('select').inputValue(), 'all')
+        if (mode === 'edit') {
+          await panel.locator('input[value="home"]').uncheck()
+          await panel.locator('select').selectOption('include')
+          await panel.locator('#input-visibility-products').fill('10, 30')
+          assert(await page.locator('[data-unsaved]').isVisible())
+          const data = await panel.evaluate(el => [...new FormData(el.closest('form'))].filter(([key]) => key.startsWith('module_quick_order_visibility')))
+          assert.equal(data.length, 10)
+          assert(!data.some(([, value]) => value === 'home'))
+          assert(data.some(([, value]) => value === '10, 30'))
+          await panel.locator('#input-visibility-products').fill('0')
+          await page.locator('#form-quick_order').evaluate(form => form.requestSubmit())
+          await page.waitForSelector('#error-visibility:focus')
+          assert.equal(await page.textContent('#error-visibility'), 'Invalid IDs')
+          await panel.locator('#input-visibility-products').fill('35')
+        }
+        await page.locator('#quick_order-tab-visibility').press('ArrowRight')
         await page.locator('#quick_order-manager').waitFor()
         if (mode === 'read') {
           assert.equal(await page.locator('[data-use-default], [data-insert-tag], [data-manager-preview]').count(), 0)
@@ -209,7 +233,7 @@ async function run() {
           assert.equal(await button.inputValue(), '')
           assert.equal(await page.locator('#design-style').inputValue(), 'outline')
         }
-        assert.equal(await page.evaluate(() => window.submitCount), 0)
+        assert.equal(await page.evaluate(() => window.submitCount), mode === 'edit' ? 1 : 0)
         assert.deepEqual(errors, [])
         console.log('OK', lang, mode, '320px')
       }

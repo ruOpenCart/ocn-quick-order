@@ -1,6 +1,7 @@
 <?php
 namespace Opencart\Catalog\Controller\Extension\OcnQuickOrder\Event;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 
@@ -101,7 +102,12 @@ class Button extends \Opencart\System\Engine\Controller {
 		$text = $this->language->all('ocn_quick_order');
 		$text['appearance'] = Appearance::read($context['settings']) ?? Appearance::read([]);
 		$text['appearance_locale'] = $context['code'];
-		$text['listing'] = $this->url->link(self::ROUTE . '.form', ['language' => $context['code']]);
+		$section = Visibility::section((string)($this->request->get['route'] ?? ''));
+		$rules = Visibility::read($context['settings']);
+		if (!$rules || !in_array($section, $rules['sections'], true)) return;
+		$params = ['language' => $context['code'], 'section' => $section];
+		$text['listing'] = $this->url->link(self::ROUTE . '.form', $params);
+		if ($rules['mode'] !== 'all') $text['visibility_url'] = $this->url->link(self::ROUTE . '.visible', $params);
 		$path = 'extension/ocn_quick_order/catalog/view/';
 		$assets = '<link rel="stylesheet" href="' . $path . 'stylesheet/quick_order.css?v=' . $this->revision('stylesheet/quick_order.css') . '">'
 			. '<script defer src="' . $path . 'javascript/quick_order.js?v=' . $this->revision('javascript/quick_order.js') . '"></script>';

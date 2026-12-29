@@ -1,6 +1,7 @@
 <?php
 namespace Opencart\Catalog\Controller\Extension\OcnQuickOrder\Module;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\ProductError;
 use Throwable;
@@ -16,13 +17,36 @@ use Throwable;
 class QuickOrder extends \Opencart\System\Engine\Controller {
 	private const ROUTE = 'extension/ocn_quick_order/module/quick_order';
 
+	private function listSection(): string {
+		$section = $this->request->get['section'] ?? 'other';
+		if ($section === 'product' || !in_array($section, Visibility::SECTIONS, true)) throw new DomainException('checkout');
+		return $section;
+	}
+
+	public function visible(): void {
+		$ids = $this->request->post['ids'] ?? '';
+		if (!is_string($ids) || strlen($ids) > 1099 || !preg_match('/^[1-9][0-9]{0,9}(?:,[1-9][0-9]{0,9}){0,99}$/D', $ids)) {
+			$this->respond(['ids' => []]);
+			return;
+		}
+		try {
+			$this->load->model(self::ROUTE);
+			$model = $this->model_extension_ocn_quick_order_module_quick_order;
+			$context = $model->storefront();
+			$visible = $model->visibleProducts($context['settings'], array_map('intval', explode(',', $ids)), $this->listSection());
+		} catch (DomainException) {
+			$visible = [];
+		}
+		$this->respond(['ids' => $visible]);
+	}
+
 	public function form(): void {
 		$this->load->language(self::ROUTE);
 		try {
 			$id = $this->request->post['product_id'] ?? '';
 			if (!is_string($id) || !ctype_digit($id)) throw new DomainException('checkout');
 			$this->load->model(self::ROUTE);
-			$form = $this->model_extension_ocn_quick_order_module_quick_order->form((int)$id, true);
+			$form = $this->model_extension_ocn_quick_order_module_quick_order->form((int)$id, true, $this->listSection());
 			$params = ['language' => $form['appearance_locale']];
 			$form['quote'] = $this->url->link(self::ROUTE . '.quote', $params);
 			$form['submit'] = $this->url->link(self::ROUTE . '.submit', $params);

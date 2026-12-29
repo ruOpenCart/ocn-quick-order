@@ -1,4 +1,24 @@
 <?php
+$_['tab_visibility'] = 'Visibility';
+$_['entry_sections'] = 'Where to show the button';
+$_['section_product'] = 'Product page';
+$_['section_home'] = 'Home';
+$_['section_category'] = 'Categories';
+$_['section_search'] = 'Search';
+$_['section_special'] = 'Specials';
+$_['section_manufacturer'] = 'Manufacturer';
+$_['section_wishlist'] = 'Wish list';
+$_['section_other'] = 'Other pages';
+$_['help_sections'] = 'Select at least one section. Product modules follow the rules of the page they appear on.';
+$_['entry_visibility'] = 'Which products to show';
+$_['visibility_all'] = 'All products';
+$_['visibility_include'] = 'Only specified products and categories';
+$_['visibility_exclude'] = 'All except specified products and categories';
+$_['help_visibility'] = 'A product matches by its ID or any directly assigned category. List subcategories separately. All products ignores both lists.';
+$_['entry_visibility_categories'] = 'Category IDs';
+$_['entry_visibility_products'] = 'Product IDs';
+$_['help_visibility_ids'] = 'Enter up to 200 IDs per field, separated by commas, spaces or line breaks. For example, 12, 35, 40.';
+$_['error_visibility'] = 'Select at least one section. A filter requires at least one ID. Each list accepts up to 200 integers from 1 to 2147483647.';
 $_['text_attempt_created'] = 'Order created';
 $_['text_attempt_replay'] = 'Previously accepted request';
 $_['text_attempt_conflict'] = 'Phone changed on retry';

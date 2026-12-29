@@ -419,25 +419,55 @@
       show()
     }
 
+    const pending = new Set()
+    let scheduled = false
+    async function filterTiles() {
+      scheduled = false
+      const inputs = [...pending].filter(input => input.isConnected)
+      pending.clear()
+      const ids = [...new Set(inputs.map(input => input.value))]
+      while (ids.length) {
+        const body = new FormData()
+        body.set('ids', ids.splice(0, 100).join(','))
+        const result = await request(template.dataset.visibility, body)
+        if (!Array.isArray(result?.ids)) continue
+        const allowed = new Set(result.ids.map(String))
+        for (const input of inputs) {
+          if (input.isConnected && allowed.has(input.value)) attach(input)
+        }
+      }
+    }
+
     function decorate(root) {
       for (const input of root.querySelectorAll('.product-thumb form input[name="product_id"], .ocn-product-card form input[name="product_id"], form:is([id^="form-product-"], [id^="form-wish-"]) input[name="product_id"]')) {
         const form = input.form
         if (!form || form.dataset.qoBound || !/^[1-9]\d*$/.test(input.value)) continue
-        const button = template.content.querySelector('button').cloneNode(true)
-        const notice = document.createElement('div')
-        notice.hidden = true
-        notice.setAttribute('role', 'alert')
-        const heading = form.closest('.product-thumb, .ocn-product-card')?.querySelector('h4 a, h3 a')
-        const title = (heading || form.closest('td')?.querySelector('a[href]'))?.textContent.trim()
-        if (title) button.setAttribute('aria-label', button.textContent.trim() + ' — ' + title)
-        button.dataset.qoListOpen = input.value
-        button.addEventListener('click', () => launch(button, input.value))
-        // Stock OpenCart reserves the bottom of the tile for an absolute cart bar.
-        const description = form.closest('.product-thumb')?.querySelector('.description')
-        if (description) description.append(button, notice)
-        else form.after(button, notice)
-        form.dataset.qoBound = '1'
+        if (!template.dataset.visibility) attach(input)
+        else {
+          pending.add(input)
+          if (!scheduled) queueMicrotask(filterTiles)
+          scheduled = true
+        }
       }
+    }
+
+    function attach(input) {
+      const form = input.form
+      if (!form || form.dataset.qoBound) return
+      const button = template.content.querySelector('button').cloneNode(true)
+      const notice = document.createElement('div')
+      notice.hidden = true
+      notice.setAttribute('role', 'alert')
+      const heading = form.closest('.product-thumb, .ocn-product-card')?.querySelector('h4 a, h3 a')
+      const title = (heading || form.closest('td')?.querySelector('a[href]'))?.textContent.trim()
+      if (title) button.setAttribute('aria-label', button.textContent.trim() + ' — ' + title)
+      button.dataset.qoListOpen = input.value
+      button.addEventListener('click', () => launch(button, input.value))
+      // Stock OpenCart reserves the bottom of the tile for an absolute cart bar.
+      const description = form.closest('.product-thumb')?.querySelector('.description')
+      if (description) description.append(button, notice)
+      else form.after(button, notice)
+      form.dataset.qoBound = '1'
     }
     decorate(document)
     new MutationObserver(records => {

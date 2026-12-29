@@ -1,6 +1,7 @@
 <?php
 namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use DomainException;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
@@ -88,9 +89,20 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		return compact('schedule', 'store', 'status', 'info', 'policy', 'code', 'currency', 'totals', 'fields', 'settings', 'protection');
 	}
 
-	private function context(int $id): array {
+	public function visibleProducts(array $settings, array $ids, ?string $section = null): array {
+		$rules = Visibility::read($settings);
+		if (!$rules || ($section !== null && !in_array($section, $rules['sections'], true))) return [];
+		return Visibility::filter($rules, $ids, function (array $products, string $categories): array {
+			$list = implode(',', array_map('intval', $products));
+			$rows = $this->db->query("SELECT DISTINCT product_id FROM " . DB_PREFIX . "product_to_category WHERE product_id IN ($list) AND category_id IN ($categories)")->rows;
+			return array_column($rows, 'product_id');
+		});
+	}
+
+	private function context(int $id, ?string $section = null): array {
 		if ($id < 1) throw new DomainException('checkout');
 		$context = $this->storefront();
+		if (!$this->visibleProducts($context['settings'], [$id], $section)) throw new DomainException('form_changed');
 		$this->load->model('catalog/product');
 		$product = $this->model_catalog_product->getProduct($id);
 		if (!$product) throw new DomainException('quantity');
@@ -125,6 +137,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		// Preserve existing 1.0.2 forms until the visible fields actually change.
 		if ($context['fields']) $data[] = array_map(static fn($field) => $field['required'], $context['fields']);
 		if ($context['schedule']) $data[] = [$context['schedule'], date_default_timezone_get()];
+		$rules = Visibility::read($context['settings']);
+		if ($rules !== Visibility::defaults()) $data[] = $rules;
 		if ($context['protection']['captcha']) $data[] = 'captcha';
 		return $this->sign($data);
 	}
@@ -135,8 +149,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		return [1 + hexdec(substr($seed, 0, 4)) % 20, 1 + hexdec(substr($seed, 4, 4)) % 20];
 	}
 
-	public function form(int $id, bool $listing = false): array {
-		$context = $this->context($id);
+	public function form(int $id, bool $listing = false, string $section = 'other'): array {
+		$context = $this->context($id, $listing ? $section : 'product');
 		[, , $maximum] = $this->options($context, [], max(1, (int)$context['product']['minimum']), true);
 		$nonce = time() . '-' . bin2hex(random_bytes(16));
 		$logged = $this->customer->isLogged();

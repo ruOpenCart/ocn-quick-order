@@ -1,6 +1,7 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
 
+use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use Opencart\System\Library\Extension\OcnQuickOrder\Appearance;
 use Opencart\System\Library\Extension\OcnQuickOrder\Fields;
 use Opencart\System\Library\Extension\OcnQuickOrder\Schedule;
@@ -355,6 +356,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		if (!in_array($customer, [0, 1, '0', '1'], true) || ($customer && empty(Fields::read($settings)['email']['enabled']))) {
 			$errors['warning'] = $this->language->get('error_customer_email');
 		}
+		if (Visibility::read($settings) === null) $errors['visibility'] = $this->language->get('error_visibility');
 		if (Appearance::read($settings) === null) $errors['appearance'] = $this->language->get('error_appearance');
 		if (Journal::days($settings) === null) $errors['journal_days'] = $this->language->get('error_journal_days');
 		if (Protection::read($settings) === null) {

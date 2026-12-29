@@ -36,7 +36,7 @@
       <form id="form-quick_order" class="card" action="{{ save }}" method="post" novalidate
             data-text-discard="{{ text_discard|e }}" data-error-save="{{ error_save|e }}" data-saving="{{ text_saving|e }}">
         <div class="quick_order-tabs ocn-tabs" role="tablist" aria-label="{{ text_edit }}">
-          {% for id, caption in {general: tab_general, fields: tab_fields, manager: tab_manager, appearance: tab_appearance, protection: tab_protection, journal: tab_journal, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
+          {% for id, caption in {general: tab_general, fields: tab_fields, visibility: tab_visibility, manager: tab_manager, appearance: tab_appearance, protection: tab_protection, journal: tab_journal, settings_history: tab_settings_history, settings_backups: tab_settings_backups, version: tab_version} %}
             <button type="button" id="quick_order-tab-{{ id }}" role="tab" aria-controls="quick_order-{{ id }}" aria-selected="{{ loop.first ? 'true' : 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ caption }}</button>
           {% endfor %}
         </div>
@@ -77,6 +77,39 @@
             </label>
             <div id="help-purge" class="form-text">{{ help_purge }} {{ text_log_total|format(log_total) }}</div>
           </fieldset>
+        </section>
+        <section role="tabpanel" id="quick_order-visibility" aria-labelledby="quick_order-tab-visibility" hidden>
+          <fieldset class="mb-4">
+            <legend class="fs-5">{{ entry_sections }}</legend>
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 gy-2">
+              {% for key in visibility_sections %}
+                <div class="col">
+                  <label class="form-check">
+                    <input type="checkbox" class="form-check-input" name="module_quick_order_visibility[sections][]" value="{{ key }}"{% if key in visibility.sections %} checked{% endif %}/>
+                    {{ _context['section_' ~ key] }}
+                  </label>
+                </div>
+              {% endfor %}
+            </div>
+            <div class="form-text">{{ help_sections }}</div>
+          </fieldset>
+          <label class="form-label" for="input-visibility-mode">{{ entry_visibility }}</label>
+          <select class="form-select" id="input-visibility-mode" name="module_quick_order_visibility[mode]" aria-describedby="help-visibility">
+            {% for mode in ['all', 'include', 'exclude'] %}
+              <option value="{{ mode }}"{% if visibility.mode == mode %} selected{% endif %}>{{ _context['visibility_' ~ mode] }}</option>
+            {% endfor %}
+          </select>
+          <div class="form-text" id="help-visibility">{{ help_visibility }}</div>
+          <div class="row gy-2 mt-1">
+            {% for key in ['categories', 'products'] %}
+              <div class="col-md-6">
+                <label class="form-label" for="input-visibility-{{ key }}">{{ _context['entry_visibility_' ~ key] }}</label>
+                <textarea class="form-control" rows="3" id="input-visibility-{{ key }}" name="module_quick_order_visibility[{{ key }}]" maxlength="2400" aria-describedby="help-visibility-ids">{{ visibility[key]|e }}</textarea>
+              </div>
+            {% endfor %}
+          </div>
+          <div class="form-text" id="help-visibility-ids">{{ help_visibility_ids }}</div>
+          <div id="error-visibility" class="alert alert-danger mt-3" role="alert" tabindex="-1" hidden></div>
         </section>
         <section role="tabpanel" id="quick_order-fields" aria-labelledby="quick_order-tab-fields" hidden>
           <div>

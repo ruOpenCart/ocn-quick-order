@@ -30,7 +30,7 @@ namespace {
 	$core = $argv[1] ?? dirname(__DIR__, 3) . '/upload';
 	$package = dirname(__DIR__) . '/ocn_quick_order.ocmod';
 	foreach (['engine/registry','engine/config','engine/model','engine/controller','library/mail'] as $file) require "$core/system/$file.php";
-	foreach (['system/library/appearance','system/library/fields','system/library/schedule','system/library/product_error','system/library/journal','system/library/manager','system/library/protection','catalog/model/module/quick_order','admin/controller/event/link'] as $file) require "$package/$file.php";
+	foreach (['system/library/visibility','system/library/appearance','system/library/fields','system/library/schedule','system/library/product_error','system/library/journal','system/library/manager','system/library/protection','catalog/model/module/quick_order','admin/controller/event/link'] as $file) require "$package/$file.php";
 	set_error_handler(static function ($level, $message) { throw new ErrorException($message); });
 	function verify(bool $ok, string $label): void {
 		if (!$ok) throw new RuntimeException($label);
