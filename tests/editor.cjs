@@ -145,10 +145,12 @@ async function run() {
         if (url.pathname === '/journal') {
           const data = await new Response(request.postDataBuffer(), { headers: request.headers() }).formData()
           const selected = data.get('result') === 'stock'
-          const rows = [{ id: 1, result: 'Stock', mail: '—' }]
+          const rows = [{ id: 1, source: 'home', product_id: 30, result: 'Stock', mail: '—' }]
           if (!selected) rows.push({ id: 2, result: 'Created', mail: '—' })
           return route.fulfill({ json: {
             rows, page: 1, pages: 1, through: 2, days: 30, total: rows.length,
+            sources: [{item: 'home', attempts: 2, created: 1, rejected: 1, conversion: 50}],
+            products: [{item: '30', attempts: 2, created: 1, rejected: 1, conversion: 50}],
             statistics: { attempts: 2, created: 1, rejected: 1, conversion: 50, replay: 0, resends: 0, reasons: { stock: 1 } }
           } })
         }
@@ -199,6 +201,17 @@ async function run() {
         const rate = page.locator('[data-stat="conversion"]')
         await rate.waitFor()
         assert.equal((await rate.textContent()).replace(/\s/g, ''), '50%')
+        await page.click('[data-breakdown] summary')
+        for (const [key, name, value] of [['sources','source','home'], ['products','product_id','30']]) {
+          const button = page.locator('[data-ranking=' + key + '] button')
+          await button.press('Enter')
+          await page.locator('[data-ranking=' + key + '] [aria-pressed=true]').waitFor()
+          assert.equal(await page.inputValue('#journal-' + name), value)
+          await button.click()
+          await page.locator('[data-ranking=' + key + '] [aria-pressed=false]').waitFor()
+          assert.equal(await page.inputValue('#journal-' + name), '')
+        }
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         await page.click('[data-reasons] summary')
         const reason = page.locator('[data-reason-list] button')
         await reason.press('Enter')

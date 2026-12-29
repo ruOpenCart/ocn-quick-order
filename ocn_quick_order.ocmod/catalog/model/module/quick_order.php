@@ -152,7 +152,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	public function form(int $id, bool $listing = false, string $section = 'other'): array {
 		$context = $this->context($id, $listing ? $section : 'product');
 		[, , $maximum] = $this->options($context, [], max(1, (int)$context['product']['minimum']), true);
-		$nonce = time() . '-' . bin2hex(random_bytes(16));
+		$nonce = time() . '-' . bin2hex(random_bytes(16)) . '-' . ($listing ? $section : 'product');
 		$logged = $this->customer->isLogged();
 		$fields = [
 			'name' => ['required' => true, 'value' => $logged ? html_entity_decode($this->customer->getFirstName(), ENT_QUOTES, 'UTF-8') : ''],
@@ -392,7 +392,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$customerMail = null;
 		$order = 0;
 		try {
-			$reply = $this->evaluate($post, $submit, $result, $mail, $customerMail);
+			$source = null;
+			$reply = $this->evaluate($post, $submit, $result, $mail, $customerMail, $source);
 			$order = (int)($reply['order_id'] ?? 0);
 			if ($result !== null) {
 				if ($order) $result = $result === 'replay' ? 'replay' : 'created';
@@ -420,9 +421,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 					$store = (int)$this->config->get('config_store_id');
 					$this->load->model('setting/setting');
 					$days = Journal::days($this->model_setting_setting->getSetting('module_quick_order', $store));
-					Journal::record($this->db, $store, (int)$post['product_id'], $order, $result, $mail, $days ?? Journal::DAYS);
+					Journal::record($this->db, $store, (int)$post['product_id'], $order, $result, $mail, $days ?? Journal::DAYS, $source);
 					if ($order && $customerMail !== null) {
-						Journal::record($this->db, $store, (int)$post['product_id'], $order, 'customer', $customerMail, $days ?? Journal::DAYS);
+						Journal::record($this->db, $store, (int)$post['product_id'], $order, 'customer', $customerMail, $days ?? Journal::DAYS, $source);
 					}
 				} catch (Throwable $error) {
 					$this->report('Quick order diagnostics unavailable');
@@ -431,10 +432,10 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		}
 	}
 
-	private function evaluate(array $post, bool $submit, ?string &$result, string &$mail, ?string &$customerMail): array {
+	private function evaluate(array $post, bool $submit, ?string &$result, string &$mail, ?string &$customerMail, ?string &$source): array {
 		$id = filter_var($post['product_id'] ?? null, FILTER_VALIDATE_INT);
 		$token = $post['quick_order_token'] ?? null;
-		if ($id < 1 || !is_string($token) || !preg_match('/^((\d{10})-[a-f0-9]{32})\.([a-f0-9]{64})(?:\.([a-f0-9]{64}))?$/D', $token, $parts)
+		if ($id < 1 || !is_string($token) || !preg_match('/^((\d{10})-[a-f0-9]{32}(?:-[a-z]{1,16})?)\.([a-f0-9]{64})(?:\.([a-f0-9]{64}))?$/D', $token, $parts)
 			|| (int)$parts[2] < time() - 3600 || (int)$parts[2] > time()) throw new DomainException('warning');
 
 		$store = (int)$this->config->get('config_store_id');
@@ -442,6 +443,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		if (isset($parts[4]) && !hash_equals($this->sign([$base, $id, $store, $this->customer->getId()]), $parts[4])) {
 			throw new DomainException('changed');
 		}
+		// The optional section is part of the signed nonce. Pre-1.15 forms have no attribution.
+		$source = explode('-', $parts[1], 3)[2] ?? null;
+		if ($source !== null && !in_array($source, Visibility::SECTIONS, true)) throw new DomainException('warning');
 		// Ignore quotes and unauthenticated garbage. Older tokens are checked against the full context below.
 		if ($submit) {
 			if (isset($parts[4])) $result = 'error';

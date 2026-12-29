@@ -134,6 +134,15 @@
 .quick_order-stats summary { cursor: pointer; padding-top: .75rem; font-weight: 600; }
 .quick_order-stats [data-reason-list] { display: flex; flex-wrap: wrap; gap: .5rem; }
 .quick_order-stats [aria-pressed="true"] { background: var(--bs-primary, #13699a); color: white; }
+.quick_order-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(32rem, 100%), 1fr));
+  gap: 1rem;
+}
+.quick_order-breakdown section { min-width: 0; }
+.quick_order-breakdown h3 { font-size: 1rem; font-weight: 600; }
+#quick_order-journal .quick_order-breakdown th { white-space: normal; }
+.quick_order-breakdown :is(td, th:not(:first-child)) { text-align: end; font-variant-numeric: tabular-nums; }
 .quick_order-journal-filters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));

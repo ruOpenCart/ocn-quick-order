@@ -50,7 +50,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	public function journal(int $store, array $filters, bool $orders): array {
 		$table = DB_PREFIX . 'ocn_quick_order_journal';
 		$where = ["j.store_id=$store"];
-		foreach (['from', 'to', 'product_id', 'result', 'page'] as $key) {
+		foreach (['from', 'to', 'product_id', 'source', 'result', 'page'] as $key) {
 			if (isset($filters[$key]) && !is_string($filters[$key])) throw new \InvalidArgumentException();
 		}
 		$from = $filters['from'] ?? '';
@@ -69,6 +69,12 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			if (!preg_match('/^[1-9]\d{0,9}$/D', $product) || (int)$product > 2147483647) throw new \InvalidArgumentException();
 			$where[] = "j.product_id=" . (int)$product;
 		}
+		$source = $filters['source'] ?? '';
+		if ($source === 'unknown') $where[] = 'j.source IS NULL';
+		elseif ($source !== '') {
+			if (!in_array($source, Visibility::SECTIONS, true)) throw new \InvalidArgumentException();
+			$where[] = "j.source='$source'";
+		}
 		$result = $filters['result'] ?? '';
 		if ($result !== '' && !in_array($result, Journal::RESULTS, true)) throw new \InvalidArgumentException();
 		$page = $filters['page'] ?? '1';
@@ -83,6 +89,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$counts[$group['result']] = (int)$group['total'];
 		}
 		$statistics = Journal::statistics($counts);
+		$sources = $this->breakdown($sql, 'source');
+		$products = $this->breakdown($sql, 'product_id');
 		$total = $result === '' ? array_sum($counts) : ($counts[$result] ?? 0);
 		if ($result !== '') $sql .= " AND j.result='$result'";
 		$pages = max(1, (int)ceil($total / 20));
@@ -90,12 +98,32 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$offset = 20 * ($page - 1);
 		$join = $orders ? ' LEFT JOIN ' . DB_PREFIX . 'order o ON o.order_id=j.order_id AND o.store_id=j.store_id' : '';
 		$order = $orders ? 'COALESCE(o.order_id,0)' : '0';
-		$rows = $this->db->query("SELECT j.id,j.date_added,j.product_id,$order AS order_id,j.result,j.mail
+		$rows = $this->db->query("SELECT j.id,j.date_added,j.product_id,j.source,$order AS order_id,j.result,j.mail
 			FROM $table j$join WHERE $sql ORDER BY j.id DESC LIMIT $offset,20")->rows;
-		return compact('rows', 'page', 'pages', 'total', 'through', 'statistics');
+		return compact('rows', 'page', 'pages', 'total', 'through', 'statistics', 'sources', 'products');
 	}
 
 	/** Resolve recipients and order data server-side. The caller supplies only the original event. */
+	// Only signed submissions count. Bound the product ranking in SQL, before paging events.
+	private function breakdown(string $sql, string $key): array {
+		$codes = implode("','", array_diff(Journal::RESULTS, Journal::NON_SUBMISSIONS));
+		$table = DB_PREFIX . 'ocn_quick_order_journal';
+		$limit = $key === 'product_id' ? ' LIMIT 10' : '';
+		$rows = $this->db->query("SELECT j.$key AS item, COUNT(*) AS attempts, SUM(j.result='created') AS created
+			FROM $table j WHERE $sql AND j.result IN ('$codes') GROUP BY j.$key
+			ORDER BY attempts DESC, created DESC, j.$key ASC$limit")->rows;
+		$list = [];
+		foreach ($rows as $row) {
+			$item = $row['item'] ?? 'unknown';
+			$attempts = (int)$row['attempts'];
+			$created = (int)$row['created'];
+			$rejected = $attempts - $created;
+			$conversion = round(100 * $created / $attempts, 2);
+			$list[] = compact('item', 'attempts', 'created', 'rejected', 'conversion');
+		}
+		return $list;
+	}
+
 	// Resolve the order from the selected store and journal entry, never from a posted order ID.
 	public function orderPreview(int $store, int $event): array {
 		$language = (int)$this->config->get('config_language_id');
@@ -135,7 +163,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$lock = hash('sha256', DB_DATABASE . ':' . DB_PREFIX . ":quick_order_mail:$store:$event");
 		if (!(int)$this->db->query("SELECT GET_LOCK('$lock',0) AS acquired")->row['acquired']) return 'busy';
 		try {
-			$row = $this->db->query("SELECT j.result,j.product_id,o.order_id,o.email,o.language_code
+			$row = $this->db->query("SELECT j.result,j.product_id,j.source,o.order_id,o.email,o.language_code
 				FROM $table j JOIN " . DB_PREFIX . "order o ON o.order_id=j.order_id AND o.store_id=j.store_id
 				JOIN " . DB_PREFIX . "ocn_quick_order r ON r.order_id=o.order_id AND r.store_id=j.store_id AND r.product_id=j.product_id
 				WHERE j.id=$event AND j.store_id=$store AND j.result IN ('created','customer')
@@ -161,8 +189,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$config = $this->model_setting_setting->getSetting('config', $store);
 			$sender = new Manager($this->registry);
 			// Persist the attempt before SMTP. A timeout must not lead to an automatic retry.
-			$this->db->query("INSERT INTO $table (store_id,product_id,order_id,result,mail,date_added)
-				VALUES ($store,$product,$order,'$result','pending',NOW())");
+			$origin = in_array($row['source'], Visibility::SECTIONS, true) ? "'" . $row['source'] . "'" : 'NULL';
+			$this->db->query("INSERT INTO $table (store_id,product_id,order_id,result,mail,date_added,source)
+				VALUES ($store,$product,$order,'$result','pending',NOW(),$origin)");
 			$id = $this->db->getLastId();
 			try {
 				$status = $customer ? $sender->confirm($order, $row['email'], $_, $config)

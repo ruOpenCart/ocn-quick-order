@@ -19,9 +19,7 @@ $r->set('db', $db);
 $editor = new Editor($r);
 $meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);
 $schema = new Schema($db);
-foreach (['1.7.0', '1.8.0', '1.9.0', '1.10.0', '1.11.0'] as $from) {
-	verify($schema->plan($meta['code'], $from, $meta) === [], "upgrade from $from leaves journal schema unchanged");
-}
+$analytics = $meta;
 $meta = json_decode(file_get_contents(__DIR__ . '/schema-1.7.0.json'), true, 512, JSON_THROW_ON_ERROR);
 foreach ($meta['ocn_schema']['from'] as $from) {
 	$journalPlan = $schema->plan($meta['code'], $from, $meta);
@@ -40,9 +38,31 @@ foreach ($meta['ocn_schema']['from'] as $version) {
 	$schema->verify($plan, false);
 	verify(true, "schema and empty rollback $version");
 }
+$schema->apply($journalPlan, false, false);
+$db->query("INSERT INTO oc_ocn_quick_order_journal (store_id, product_id, result) VALUES (0, 1, 'created')");
+try {
+	$schema->apply($journalPlan, true, false);
+	throw new LogicException('Populated journal was dropped');
+} catch (RuntimeException $e) {
+	verify($e->getMessage() === 'data', 'rollback refuses populated journal table');
+}
+foreach ($analytics['ocn_schema']['from'] as $from) {
+	$analyticsPlan = $schema->plan($analytics['code'], $from, $analytics);
+	$schema->apply($analyticsPlan, false, false);
+	$schema->verify($analyticsPlan, true);
+	verify($db->query("SELECT id FROM oc_ocn_quick_order_journal WHERE source IS NULL")->num_rows === 1, "legacy source unknown from $from");
+	$schema->apply($analyticsPlan, true, false);
+	$schema->verify($analyticsPlan, false);
+}
+$db->query('DELETE FROM oc_ocn_quick_order_journal');
+$editor->ensureTable();
+$schema->verify($analyticsPlan, true);
+$schema->apply($analyticsPlan, true, false);
+$schema->apply($journalPlan, true, false);
 $editor->ensureTable();
 $editor->ensureTable();
-$schema->verify($journalPlan, true);
+$schema->verify($analyticsPlan, true);
+verify(true, 'fresh install and manual upgrade match analytics migration');
 $schema->verify($plan, true);
 verify(true, 'repeated setup matches updater');
 $db->query('CREATE TABLE oc_product (product_id INT, master_id INT, price DECIMAL(10,2))');
@@ -74,7 +94,13 @@ function latestAttempt(): array {
 $plain = signedForm();
 verify(!latestAttempt(), 'form and quote are not logged');
 verify(!isset($plain['captcha']) && Protection::read([]) === Protection::DEFAULTS, 'upgrade keeps original defaults');
-verify(rejected($plain + ['website'=>'bot'], 'warning'), 'honeypot');
+$forged = str_replace('-product.', '-home.', $plain['quick_order_token']);
+verify(rejected(['quick_order_token'=>$forged] + $plain, 'changed') && !latestAttempt(), 'source bound to form');
+verify(rejected($plain + ['website'=>'bot'], 'warning') && latestAttempt()['source'] === 'product', 'honeypot');
+foreach (['home','category','search','manufacturer','special','wishlist','other'] as $section) {
+	$listing = $model->form(1, true, $section);
+	verify(rejected(['quick_order_token'=>$listing['token'], 'website'=>'bot'] + $plain, 'warning') && latestAttempt()['source'] === $section, "listing source $section");
+}
 $s->settings['module_quick_order_captcha'] = 1;
 verify(rejected($plain, 'form_changed'), 'captcha enabled after page load');
 $post = signedForm();

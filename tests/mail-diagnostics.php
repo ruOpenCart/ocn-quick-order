@@ -153,7 +153,7 @@ function submit(string $case, array $data, string $expected, int $prior = 0): in
 		'ip-limit' => ['ip'],
 		default => []
 	};
-	$journal = $db->query("SELECT store_id, product_id, order_id, result, mail FROM oc_ocn_quick_order_journal WHERE id > $cursor")->fetch_all(MYSQLI_ASSOC);
+	$journal = $db->query("SELECT store_id, product_id, order_id, result, mail, source FROM oc_ocn_quick_order_journal WHERE id > $cursor")->fetch_all(MYSQLI_ASSOC);
 	$result = match ($case) {
 		'changed-phone-old-token' => 'conflict',
 		'fourth-per-phone' => 'limit_phone',
@@ -165,7 +165,7 @@ function submit(string $case, array $data, string $expected, int $prior = 0): in
 		}
 	};
 	$delivery = match ($expected) { 'create' => 'sent', 'smtp_failure' => 'failed', default => 'none' };
-	$journalOK = count($journal) === 1 && (int)$journal[0]['store_id'] === 0 && (int)$journal[0]['product_id'] === 40
+	$journalOK = count($journal) === 1 && $journal[0]['source'] === 'product' && (int)$journal[0]['store_id'] === 0 && (int)$journal[0]['product_id'] === 40
 		&& (int)$journal[0]['order_id'] === $id && $journal[0]['result'] === $result && $journal[0]['mail'] === $delivery;
 	traceRow(['journal' => $journal, 'case' => $case, 'expected' => $expected, 'prior' => array_map('intval', $recent),
 		'limits' => $limits, 'active' => $active,

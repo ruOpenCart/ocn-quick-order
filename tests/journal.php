@@ -7,14 +7,14 @@ foreach (['0','-1','3651','1.5',[],true] as $bad) {
 	verify(Journal::days(['module_quick_order_journal_days'=>$bad]) === null, 'invalid retention rejected');
 }
 try {
-	$schema->apply($journalPlan, true, false);
-	throw new LogicException('Populated journal was dropped');
+	$schema->apply($analyticsPlan, true, false);
+	throw new LogicException('Populated source was dropped');
 } catch (RuntimeException $e) {
-	verify($e->getMessage() === 'data', 'rollback refuses populated diagnostics');
+	verify($e->getMessage() === 'data', 'rollback refuses populated source');
 }
 $table = 'oc_ocn_quick_order_journal';
 verify(array_column($db->query("SHOW COLUMNS FROM $table")->rows, 'Field') ===
-	['id','store_id','product_id','order_id','result','mail','date_added'], 'only event metadata is stored');
+	['id','store_id','product_id','order_id','result','mail','date_added','source'], 'only event metadata is stored');
 $db->query("CREATE TABLE oc_order (order_id INT,store_id INT)");
 $db->query("INSERT INTO oc_order VALUES (42,0),(43,1)");
 Journal::record($db, 1, 90, 43, 'created', 'sent', 30);
@@ -37,7 +37,7 @@ verify($editor->journal(0, ['result'=>'created'] + $filter, false)['statistics']
 	'order permissions and result selection do not affect statistics');
 verify($editor->journal(0, ['to'=>'2001-01-01'], false)['statistics']['conversion'] === null, 'empty period has no conversion');
 verify($editor->journal(1, [], false)['statistics']['conversion'] === 100.0, 'statistics limited to one store');
-foreach ([['from'=>'2026-02-30'],['from'=>'2026-05-02','to'=>'2026-05-01'],['product_id'=>'1 OR 1'],['page'=>'0'],['result'=>[]],['result'=>'unknown']] as $bad) {
+foreach ([['from'=>'2026-02-30'],['from'=>'2026-05-02','to'=>'2026-05-01'],['product_id'=>'1 OR 1'],['page'=>'0'],['result'=>[]],['result'=>'unknown'],['source'=>[]],['source'=>'invalid']] as $bad) {
 	try {
 		$editor->journal(0, $bad, false);
 		throw new LogicException('Bad filter accepted');
@@ -62,6 +62,20 @@ Journal::record($db, 0, 94, 0, 'fields', 'none', 30);
 $stats = $editor->journal(0, ['product_id'=>'94','result'=>'replay'], false)['statistics'];
 verify($stats['conversion'] === 25.0 && $stats['reasons'] === ['fields'=>2, 'limit_product'=>1],
 	'failed mail does not cancel an order, rejection counts sorted by frequency');
+$unknown = $editor->journal(0, ['source'=>'unknown'], false);
+verify($unknown['sources'][0]['item'] === 'unknown' && $unknown['sources'][0]['attempts'] === 5, 'unknown source excludes mail and replay');
+foreach (range(100, 111) as $id) Journal::record($db, 0, $id, 0, 'stock', 'none', 30, 'home');
+Journal::record($db, 0, 111, 42, 'created', 'failed', 30, 'home');
+Journal::record($db, 0, 111, 42, 'replay', 'none', 30, 'home');
+Journal::record($db, 0, 111, 42, 'customer', 'sent', 30, 'home');
+Journal::record($db, 1, 111, 42, 'created', 'sent', 30, 'home');
+Journal::record($db, 0, 111, 42, 'created', 'sent', 30, 'search');
+$rank = $editor->journal(0, ['result'=>'stock','source'=>'home'], false);
+verify(count($rank['products']) === 10 && (int)$rank['products'][9]['item'] === 108 && $rank['sources'][0]['attempts'] === 13, 'stable top ten, store and source, result only affects events');
+verify($rank['products'][0]['conversion'] === 50.0 && $rank['products'][0]['rejected'] === 1 && $rank['total'] === 12, 'conversion excludes replays and customer mail');
+$pair = $editor->journal(0, ['product_id'=>'111','source'=>'search'], false);
+verify($pair['total'] === 1 && $pair['sources'][0]['conversion'] === 100.0 && !$pair['rows'][0]['order_id'], 'combined filters respect order access');
+verify(!$editor->journal(0, ['to'=>'2001-01-01'], false)['products'], 'date range also restricts ranking');
 $db->query("CREATE TRIGGER fail_journal BEFORE INSERT ON $table FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='private error'");
 try {
 	$s->privacyInstalled = false;

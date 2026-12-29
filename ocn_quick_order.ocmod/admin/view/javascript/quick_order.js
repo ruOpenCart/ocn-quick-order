@@ -206,6 +206,36 @@
     to.setCustomValidity('')
   }
 
+  function sourceLabel(value) {
+    return [...filters.elements.source.options].find(option => option.value === (value || 'unknown'))?.textContent || '—'
+  }
+
+  function renderRanking(key, items, filter) {
+    const body = stats.querySelector('[data-ranking="' + key + '"]')
+    body.replaceChildren()
+    for (const row of items) {
+      const tr = body.insertRow()
+      const heading = document.createElement('th')
+      heading.scope = 'row'
+      tr.append(heading)
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'btn btn-sm btn-outline-primary'
+      const value = String(row.item)
+      button.textContent = key === 'sources' ? sourceLabel(value) : '#' + value
+      button.setAttribute('aria-pressed', String(filter.value === value))
+      button.addEventListener('click', async () => {
+        if (saving || clearing) return
+        filter.value = filter.value === value ? '' : value
+        await loadJournal()
+        if (!journal.hidden) summary.focus()
+      })
+      heading.append(button)
+      for (const name of ['attempts', 'created', 'rejected']) tr.insertCell().textContent = countFormat.format(row[name])
+      tr.insertCell().textContent = rateFormat.format(row.conversion / 100)
+    }
+  }
+
   function renderStatistics(data) {
     if (!data) return
     for (const field of stats.querySelectorAll('[data-stat]')) {
@@ -332,6 +362,7 @@
     tr.insertCell().textContent = row.result
     const mail = tr.insertCell()
     mail.textContent = row.mail
+    tr.insertCell().textContent = sourceLabel(row.source)
     if (labels.resend && row.order_url && row.manual && !row.resend) {
       const setup = document.createElement('button')
       setup.type = 'button'
@@ -421,6 +452,9 @@
         return
       }
       if (!Array.isArray(result?.rows)) throw new Error()
+      renderRanking('sources', result.sources || [], filters.elements.source)
+      renderRanking('products', result.products || [], filters.elements.product_id)
+      stats.querySelector('[data-breakdown]').hidden = !result.sources?.length
       renderStatistics(result.statistics)
       for (const row of result.rows) appendJournalRow(row)
       page = Number(result.page)

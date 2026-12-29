@@ -341,6 +341,16 @@
               </div>
             {% endfor %}
             <div>
+              <label class="form-label" for="journal-source">{{ column_journal_source }}</label>
+              <select form="form-quick_order-journal" class="form-select" id="journal-source" name="source">
+                <option value="">{{ text_all_sources }}</option>
+                {% for key in visibility_sections %}
+                  <option value="{{ key }}">{{ _context['section_' ~ key] }}</option>
+                {% endfor %}
+                <option value="unknown">{{ text_unknown_source }}</option>
+              </select>
+            </div>
+            <div>
               <label class="form-label" for="journal-result">{{ column_journal_result }}</label>
               <select form="form-quick_order-journal" class="form-select" id="journal-result" name="result">
                 <option value="">{{ text_journal_all }}</option>
@@ -363,6 +373,28 @@
               {% endfor %}
             </dl>
             <p class="form-text mb-0">{{ help_stats }}</p>
+            <details data-breakdown hidden>
+              <summary>{{ text_breakdown }}</summary>
+              <p class="form-text">{{ help_breakdown }}</p>
+              <div class="quick_order-breakdown">
+                {% for key in ['sources', 'products'] %}
+                  <section>
+                    <h3>{{ _context['text_top_' ~ key] }}</h3>
+                    <div class="table-responsive" role="region" aria-label="{{ _context['text_top_' ~ key]|e }}" tabindex="0">
+                      <table class="table table-sm align-middle">
+                        <thead><tr>
+                          <th scope="col">{{ key == 'sources' ? column_journal_source : column_journal_product }}</th>
+                          {% for metric in ['attempts', 'created', 'rejected', 'conversion'] %}
+                            <th scope="col">{{ _context['text_stats_' ~ metric] }}</th>
+                          {% endfor %}
+                        </tr></thead>
+                        <tbody data-ranking="{{ key }}"></tbody>
+                      </table>
+                    </div>
+                  </section>
+                {% endfor %}
+              </div>
+            </details>
             <details data-reasons hidden>
               <summary>{{ text_stats_reasons }}</summary>
               <p class="form-text">{{ help_stats_reasons }}</p>
@@ -391,7 +423,7 @@
           <div class="table-responsive" role="region" aria-label="{{ tab_journal|e }}" tabindex="0" hidden>
             <table class="table table-hover align-middle mb-0">
               <thead><tr>
-                {% for key in ['id', 'date', 'product', 'order', 'result', 'mail'] %}
+                {% for key in ['id', 'date', 'product', 'order', 'result', 'mail', 'source'] %}
                   <th scope="col">{{ _context['column_journal_' ~ key] }}</th>
                 {% endfor %}
               </tr></thead>
