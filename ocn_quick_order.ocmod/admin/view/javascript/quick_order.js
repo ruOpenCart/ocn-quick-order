@@ -471,11 +471,20 @@
   const designError = form.querySelector('#error-appearance')
   const sample = preview.querySelector('[data-preview-screen]')
   const language = preview.querySelector('#design-language')
+  const surface = sample.querySelector('#design-surface')
+  surface.addEventListener('change', renderDesign)
   function renderDesign() {
     for (const field of design) {
       if (!field.dataset.locale) sample.dataset[field.dataset.design] = field.value
     }
-    const icon = sample.querySelector('.quick_order-example i')
+    const listing = surface.value === 'listing'
+    sample.querySelector('[data-product-reference]').hidden = listing
+    sample.querySelector('[data-list-reference]').hidden = !listing
+    const example = sample.querySelector('.quick_order-example')
+    const reference = sample.querySelector('.quick_order-reference')
+    if (listing ? sample.dataset.listing === 'heading' : sample.dataset.product === 'above') reference.before(example)
+    else reference.after(example)
+    const icon = example.querySelector('i')
     icon.hidden = sample.dataset.icon === 'none'
     icon.className = icon.hidden ? '' : 'fa-solid fa-' + sample.dataset.icon
     for (const [key, selector] of [['title', '[data-design-title]'], ['button', '.quick_order-example span']]) {
@@ -495,6 +504,7 @@
   for (const field of design) {
     field.addEventListener('input', () => {
       if (field.dataset.locale) language.value = field.dataset.locale
+      if (['product', 'listing'].includes(field.dataset.design)) surface.value = field.dataset.design
       field.removeAttribute('aria-invalid')
       designChanged()
     })

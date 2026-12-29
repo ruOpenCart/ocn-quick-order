@@ -463,9 +463,11 @@
       if (title) button.setAttribute('aria-label', button.textContent.trim() + ' — ' + title)
       button.dataset.qoListOpen = input.value
       button.addEventListener('click', () => launch(button, input.value))
-      // Stock OpenCart reserves the bottom of the tile for an absolute cart bar.
-      const description = form.closest('.product-thumb')?.querySelector('.description')
-      if (description) description.append(button, notice)
+      // Both themes reserve the cart area for their own controls. AI Simple
+      // turns extra footer buttons into absolutely positioned 40px icons.
+      const description = form.closest('.product-thumb, .ocn-product-card')?.querySelector('.description, .card-body')
+      if (button.dataset.qoPosition === 'heading' && heading) heading.closest('h3, h4').after(button, notice)
+      else if (description) description.append(button, notice)
       else form.after(button, notice)
       form.dataset.qoBound = '1'
     }

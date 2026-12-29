@@ -250,6 +250,20 @@
               </div>
             {% endfor %}
           </fieldset>
+          <fieldset class="quick_order-design" {% if not can_edit_appearance %}disabled{% endif %}>
+            <legend>{{ text_design_layout }}</legend>
+            {% for field, choices in layout_options %}
+              <div>
+                <label for="design-{{ field }}" class="form-label">{{ _context['entry_design_' ~ field] }}</label>
+                <select class="form-select" name="module_quick_order_layout[{{ field }}]" id="design-{{ field }}" data-design="{{ field }}">
+                  {% for choice in choices %}
+                    <option value="{{ choice }}"{% if choice == layout[field] %} selected{% endif %}>{{ _context['text_design_' ~ choice] }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            {% endfor %}
+          </fieldset>
+          <p class="form-text m-0" id="help-design-layout">{{ help_design_layout }}</p>
           <p class="form-text m-0" id="help-design-copy">{{ help_design_copy }}</p>
           {% for code, caption in {'ru-ru': text_design_ru, 'en-gb': text_design_en} %}
             <fieldset class="quick_order-design" {% if not can_edit_appearance %}disabled{% endif %}>
@@ -409,7 +423,19 @@
               <option value="ru-ru">{{ text_design_ru }}</option>
               <option value="en-gb"{% if appearance_language == 'en-gb' %} selected{% endif %}>{{ text_design_en }}</option>
             </select>
-            <div class="quick_order-example"><i aria-hidden="true"></i><span></span></div>
+            <label class="form-label" for="design-surface">{{ entry_design_surface }}</label>
+            <select id="design-surface" class="form-select mb-3">
+              <option value="product">{{ entry_design_product }}</option>
+              <option value="listing">{{ entry_design_listing }}</option>
+            </select>
+            <div class="quick_order-placement">
+              <strong>{{ text_preview_product }}</strong>
+              <div class="quick_order-reference">
+                <span data-product-reference>{{ text_design_purchase }}</span>
+                <span data-list-reference hidden>{{ text_preview_price }}</span>
+              </div>
+              <div class="quick_order-example"><i aria-hidden="true"></i><span></span></div>
+            </div>
             <div class="quick_order-dialog">
               <strong data-design-title>{{ text_preview_title }}</strong>
               <div>

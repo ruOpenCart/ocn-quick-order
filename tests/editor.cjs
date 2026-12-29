@@ -45,6 +45,7 @@ foreach ($codes as $code) {
     foreach (['edit', 'read'] as $mode) {
         $pages[$code][$mode] = $twig->render('editor', [
             'visibility' => Visibility::defaults(), 'visibility_sections' => Visibility::SECTIONS,
+            'layout_options' => Appearance::LAYOUT, 'layout' => Appearance::layout([]),
             'appearance_options' => Appearance::OPTIONS, 'appearance' => Appearance::read([]),
             'appearance_defaults' => $designDefaults, 'appearance_language' => $code, 'can_edit_appearance' => $mode === 'edit',
             'manager_tags' => $tags, 'manager_defaults' => $defaults,
@@ -229,7 +230,20 @@ async function run() {
           assert.equal(await page.locator('.quick_order-example span').textContent(), 'Example & sample')
           assert.equal(await page.locator('[data-preview-screen]').getAttribute('data-style'), 'teal')
           assert.equal(await page.locator('.quick_order-example i').getAttribute('hidden'), '')
+          await page.selectOption('#design-size', 'compact')
+          await page.selectOption('#design-align', 'center')
+          await page.selectOption('#design-product', 'above')
+          assert.equal(await page.locator('.quick_order-example + .quick_order-reference').count(), 1)
+          await page.selectOption('#design-listing', 'heading')
+          assert.equal(await page.inputValue('#design-surface'), 'listing')
+          assert.equal(await page.locator('[data-list-reference]').getAttribute('hidden'), null)
+          assert.equal(await page.locator('[data-preview-screen]').getAttribute('data-align'), 'center')
           await page.locator('[data-design-reset]').press('Enter')
+          assert.equal(await page.locator('.quick_order-reference + .quick_order-example').count(), 1)
+          assert.equal(await page.inputValue('#design-product'), 'below')
+          assert.equal(await page.inputValue('#design-listing'), 'usual')
+          assert.equal(await page.inputValue('#design-size'), 'standard')
+          assert.equal(await page.inputValue('#design-align'), 'stretch')
           assert.equal(await button.inputValue(), '')
           assert.equal(await page.locator('#design-style').inputValue(), 'outline')
         }

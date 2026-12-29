@@ -18,6 +18,17 @@ foreach (Appearance::OPTIONS as $field => $options) {
 		checkDesign(Appearance::read([$key => [$field => $value]])[$field] === $value, "$field $value");
 	}
 }
+$layout = Appearance::LAYOUT_KEY;
+checkDesign(Appearance::layout([]) === ['size'=>'standard','align'=>'stretch','product'=>'below','listing'=>'usual'], 'legacy placement');
+foreach (Appearance::LAYOUT as $field => $choices) {
+	foreach ($choices as $choice) {
+		$stored = Appearance::layout([$layout => [$field => $choice]]);
+		checkDesign($stored[$field] === $choice && Appearance::layout([$layout => $stored]) === $stored, "$field $choice");
+	}
+}
+foreach ([null, 'wide', ['size'=>[]], ['align'=>'left'], ['product'=>'<a>'], ['listing'=>'foo'], ['css'=>'none']] as $index => $bad) {
+	checkDesign(Appearance::layout([$layout => $bad]) === null, "reject invalid placement $index");
+}
 $values = ['button' => ['ru-ru' => ' Заказать ', 'en-gb' => 'Tea &amp; coffee'], 'title' => ['ru-ru' => str_repeat('Я', 60)]];
 $style = Appearance::read([$key => $values], true);
 checkDesign($style['button'] === ['ru-ru' => 'Заказать', 'en-gb' => 'Tea & coffee']

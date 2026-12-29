@@ -78,11 +78,15 @@ class Button extends \Opencart\System\Engine\Controller {
 		$form['submit'] = $this->url->link(self::ROUTE . '.submit', $params);
 		$form['policy'] = $this->url->link('information/information', $params + ['information_id' => $form['information_id']]);
 
+		$text['layout'] = $form['layout'];
 		$text['appearance'] = $form['appearance'];
 		$text['appearance_locale'] = $form['appearance_locale'];
-		$block = $this->load->view(self::ROUTE . '_button', $text) . $this->load->view(self::ROUTE, $form + $text);
-		$end = $match[0][1] + strlen($match[0][0]);
-		$output = substr($output, 0, $end) . $block . substr($output, $end);
+		$button = $this->load->view(self::ROUTE . '_button', $text);
+		$dialog = $this->load->view(self::ROUTE, $form + $text);
+		[$purchase, $start] = $match[0];
+		// Neither the trigger nor the dialog may become part of the cart form.
+		$block = $form['layout']['product'] === 'above' ? $button . $purchase : $purchase . $button;
+		$output = substr_replace($output, $block . $dialog, $start, strlen($purchase));
 	}
 
 	// One inert button template per page. Product data is requested only on click.
@@ -100,6 +104,7 @@ class Button extends \Opencart\System\Engine\Controller {
 
 		$this->load->language(self::ROUTE, 'ocn_quick_order');
 		$text = $this->language->all('ocn_quick_order');
+		$text['layout'] = Appearance::layout($context['settings']) ?? Appearance::layout([]);
 		$text['appearance'] = Appearance::read($context['settings']) ?? Appearance::read([]);
 		$text['appearance_locale'] = $context['code'];
 		$section = Visibility::section((string)($this->request->get['route'] ?? ''));

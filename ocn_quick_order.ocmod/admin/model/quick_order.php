@@ -357,7 +357,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$errors['warning'] = $this->language->get('error_customer_email');
 		}
 		if (Visibility::read($settings) === null) $errors['visibility'] = $this->language->get('error_visibility');
-		if (Appearance::read($settings) === null) $errors['appearance'] = $this->language->get('error_appearance');
+		if (Appearance::read($settings) === null || Appearance::layout($settings) === null) $errors['appearance'] = $this->language->get('error_appearance');
 		if (Journal::days($settings) === null) $errors['journal_days'] = $this->language->get('error_journal_days');
 		if (Protection::read($settings) === null) {
 			foreach (Protection::DEFAULTS as $key => $default) {

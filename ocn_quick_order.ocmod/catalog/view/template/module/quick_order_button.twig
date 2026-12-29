@@ -1,5 +1,5 @@
 {% if listing %}<template id="ocn-quick-order-list" {% if visibility_url %}data-visibility="{{ visibility_url }}" {% endif %}data-url="{{ listing }}" data-failure="{{ error_warning|e }}">{% endif %}
-<button type="button" {% if not listing %}id="ocn-quick-order-open"{% endif %} class="btn {{ appearance.style == 'outline' ? 'btn-outline-primary' : 'btn-primary' }} btn-lg ocn-quick-order-open" data-qo-style="{{ appearance.style|e }}" data-qo-corners="{{ appearance.corners|e }}" aria-haspopup="dialog" {% if not listing %}aria-controls="ocn-quick-order-dialog" disabled{% endif %}>
+<button type="button" {% if not listing %}id="ocn-quick-order-open"{% endif %} class="btn {{ appearance.style == 'outline' ? 'btn-outline-primary' : 'btn-primary' }} btn-lg ocn-quick-order-open" data-qo-size="{{ layout.size|e }}" data-qo-align="{{ layout.align|e }}" data-qo-position="{{ (listing ? layout.listing : layout.product)|e }}" data-qo-style="{{ appearance.style|e }}" data-qo-corners="{{ appearance.corners|e }}" aria-haspopup="dialog" {% if not listing %}aria-controls="ocn-quick-order-dialog" disabled{% endif %}>
   {% if appearance.icon != 'none' %}<i class="fa-solid fa-{{ appearance.icon|e }}" aria-hidden="true"></i>{% endif %}
   <span>{{ appearance.button[appearance_locale]|default(button_quick_order)|e }}</span>
 </button>

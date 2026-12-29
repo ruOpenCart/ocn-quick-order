@@ -153,6 +153,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['can_edit_appearance'] = $this->user->hasPermission('modify', self::ROUTE);
 		$data['appearance_language'] = $this->config->get('config_language_admin');
 		$data['appearance_options'] = Appearance::OPTIONS;
+		$data['layout_options'] = Appearance::LAYOUT;
+		$data['layout'] = Appearance::layout($settings) ?? Appearance::layout([]);
 		foreach (Appearance::LOCALES as $locale) {
 			$catalog = $this->catalogLanguage($locale);
 			foreach (Appearance::COPY as $field => $key) $data['appearance_defaults'][$locale][$field] = $catalog[$key];
@@ -443,6 +445,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			?? $current['module_quick_order_customer_status'] ?? '0';
 		$settings[Visibility::KEY] = Visibility::read(array_key_exists(Visibility::KEY, $post) ? $post : $current);
 		$settings[Schedule::KEY] = Schedule::read(array_key_exists(Schedule::KEY, $post) ? $post : $current);
+		$settings[Appearance::LAYOUT_KEY] = Appearance::layout(array_key_exists(Appearance::LAYOUT_KEY, $post) ? $post : $current);
 		$appearance = 'module_quick_order_appearance';
 		$settings[$appearance] = array_key_exists($appearance, $post) ? Appearance::read($post, true) : Appearance::read($current);
 		$settings['module_quick_order_journal_days'] = $post['module_quick_order_journal_days']

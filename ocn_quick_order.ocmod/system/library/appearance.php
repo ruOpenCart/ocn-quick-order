@@ -9,8 +9,28 @@ final class Appearance {
 		'width' => ['normal', 'wide'],
 		'corners' => ['default', 'small', 'square']
 	];
+	// Keep layout separate so 1.13 can still read the original colours and labels after rollback.
+	public const LAYOUT_KEY = 'module_quick_order_layout';
+	public const LAYOUT = [
+		'size' => ['standard', 'compact', 'large'],
+		'align' => ['stretch', 'start', 'center', 'end'],
+		'product' => ['below', 'above'],
+		'listing' => ['usual', 'heading']
+	];
 	public const COPY = ['button' => 'button_quick_order', 'title' => 'heading_title'];
 	public const LOCALES = ['ru-ru', 'en-gb'];
+
+	public static function layout(array $settings): ?array {
+		$data = array_key_exists(self::LAYOUT_KEY, $settings) ? $settings[self::LAYOUT_KEY] : [];
+		if (!is_array($data) || array_diff_key($data, self::LAYOUT)) return null;
+		$out = [];
+		foreach (self::LAYOUT as $key => $options) {
+			$value = array_key_exists($key, $data) ? $data[$key] : $options[0];
+			if (!in_array($value, $options, true)) return null;
+			$out[$key] = $value;
+		}
+		return $out;
+	}
 
 	public static function read(array $settings, bool $request = false): ?array {
 		$key = 'module_quick_order_appearance';

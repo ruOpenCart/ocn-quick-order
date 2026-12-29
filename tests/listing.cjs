@@ -38,6 +38,16 @@ async function check(browser, port, lang) {
       assert.ok(await list.count())
       assert.equal(forms, 0)
       assert.equal(await list.count(), await page.locator('.product-thumb form input[name="product_id"], .ocn-product-card form input[name="product_id"]').count())
+      // A theme may style buttons in its cart bar as absolutely positioned icons.
+      assert(await list.evaluateAll(nodes => nodes.every(button => {
+        const style = getComputedStyle(button)
+        const rect = button.getBoundingClientRect()
+        const parent = button.parentElement
+        const box = getComputedStyle(parent)
+        const available = parent.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight)
+        return style.position !== 'absolute' && rect.height >= 44 && !button.closest('form') &&
+          (button.dataset.qoAlign !== 'stretch' || rect.width >= available - 2)
+      })), 'List buttons must keep their own space in the tile')
       assert.equal(await dialog.count(), 0)
     }
     assert.ok(await page.locator('[data-qo-list-open="35"]').first().getAttribute('aria-label'))

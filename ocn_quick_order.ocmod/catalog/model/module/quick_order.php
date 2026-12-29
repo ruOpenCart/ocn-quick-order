@@ -178,6 +178,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'maximum' => $maximum,
 			'information_id' => $context['info'],
 			'policy_title' => html_entity_decode($context['policy']['title'], ENT_QUOTES, 'UTF-8'),
+			'layout' => Appearance::layout($context['settings']) ?? Appearance::layout([]),
 			'appearance' => Appearance::read($context['settings']) ?? Appearance::read([]),
 			'appearance_locale' => $context['code'],
 			'fields' => $fields
