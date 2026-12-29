@@ -3,6 +3,8 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 final class Workflow {
 	public const KEY = 'module_quick_order_flow';
+	public const RULES = 'module_quick_order_rules';
+	public const EXTENDED = ['balanced'=>0,'initial'=>0,'repeat'=>0,'steps'=>0,'cart'=>0];
 	public const FLAGS = ['assign','email','telegram','crm','contacts','utm','ga4'];
 	public const DEFAULTS = [
 		'assign'=>0,'email'=>0,'telegram'=>0,'crm'=>0,'contacts'=>0,'utm'=>0,'ga4'=>0,
@@ -36,11 +38,22 @@ final class Workflow {
 		return $row;
 	}
 
+	public static function rules(mixed $values): array {
+		if (!is_array($values) || array_diff_key($values,self::EXTENDED)) throw new \InvalidArgumentException();
+		$rules = $values + self::EXTENDED;
+		foreach ($rules as $key => $value) {
+			$max = in_array($key,['initial','repeat'],true) ? 10080 : 1;
+			if ((!is_string($value) && !is_int($value)) || !ctype_digit((string)$value) || (int)$value > $max) throw new \InvalidArgumentException();
+			$rules[$key] = (int)$value;
+		}
+		return $rules;
+	}
+
 	public static function read(array $settings): array {
 		try {
-			return self::settings($settings[self::KEY] ?? []);
+			return self::settings($settings[self::KEY] ?? []) + self::rules($settings[self::RULES] ?? []);
 		} catch (\InvalidArgumentException) {
-			return self::DEFAULTS;
+			return self::DEFAULTS + self::EXTENDED;
 		}
 	}
 
@@ -115,12 +128,31 @@ final class Workflow {
 			$db->query("INSERT INTO {$t}_job SET store_id=$store,order_id=$order,kind='created',channel='crm',
 				target='$target',available=UTC_TIMESTAMP(),updated=UTC_TIMESTAMP() ON DUPLICATE KEY UPDATE id=id");
 		}
-		if ($flow['assign']) {
-			$ids = array_values(array_intersect($flow['pool'], array_keys(self::managers($db))));
-			if (!$ids) return;
-			$owner = $ids[($order - 1) % count($ids)];
-			$db->query("INSERT INTO {$t}_call SET store_id=$store,order_id=$order,manager_id=$owner,outcome='open',note='',revision=1
+		$minutes = (int)($flow['initial'] ?? 0);
+		if (!$flow['assign'] && !$minutes) return;
+		$ids = $flow['assign'] ? array_values(array_intersect($flow['pool'], array_keys(self::managers($db)))) : [];
+		if (!$ids && !$minutes) return;
+		$lock = hash('sha256',DB_DATABASE . ":$t:owners:$store");
+		$balance = !empty($flow['balanced']) && count($ids) > 1;
+		if ($balance && !$db->query("SELECT GET_LOCK('$lock',3) AS acquired")->row['acquired']) throw new \RuntimeException();
+		try {
+			$owner = $ids ? $ids[($order - 1) % count($ids)] : 0;
+			if ($balance) {
+				$counts = array_fill_keys($ids,0);
+				$users = implode(',',$ids);
+				$orders = DB_PREFIX . 'order';
+				foreach ($db->query("SELECT c.manager_id,COUNT(*) AS active FROM {$t}_call c
+					JOIN `$orders` o USING(store_id,order_id) WHERE c.store_id=$store AND c.manager_id IN ($users)
+					AND c.outcome NOT IN ('done','declined') GROUP BY c.manager_id")->rows as $row) {
+					$counts[(int)$row['manager_id']] = (int)$row['active'];
+				}
+				$owner = array_search(min($counts),$counts,true);
+			}
+			$due = $minutes ? "UTC_TIMESTAMP()+INTERVAL $minutes MINUTE" : 'NULL';
+			$db->query("INSERT INTO {$t}_call SET store_id=$store,order_id=$order,manager_id=$owner,outcome='open',due_utc=$due,note='',revision=1
 				ON DUPLICATE KEY UPDATE order_id=order_id");
+		} finally {
+			if ($balance) $db->query("SELECT RELEASE_LOCK('$lock')");
 		}
 	}
 }

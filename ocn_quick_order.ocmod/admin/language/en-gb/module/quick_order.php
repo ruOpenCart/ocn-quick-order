@@ -407,3 +407,7 @@ $_['desk_filters'] = 'My filters';
 $_['desk_remove'] = 'Delete filter';
 $_['desk_limit'] = 'Filters are saved in this browser for the selected store.';
 $_['desk_move_confirm'] = 'Change the call outcome and remove its scheduled time?';
+$_['flow_balanced'] = 'Assign to the manager with the fewest open requests';
+$_['flow_initial'] = 'Minutes after order creation';
+$_['flow_repeat'] = 'Minutes after a missed call';
+$_['flow_events'] = 'Set a delay for scheduling the call. Zero disables the rule. A manually selected time takes precedence.';

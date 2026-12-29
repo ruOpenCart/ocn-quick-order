@@ -331,13 +331,18 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput($this->load->view('extension/ocn_quick_order/module/desk', $data));
 	}
 
+	private function repeatDelay(int $id): int {
+		$this->load->model('setting/setting');
+		return Workflow::read($this->model_setting_setting->getSetting('module_quick_order',$id))['repeat'];
+	}
+
 	public function work(): void {
 		if (!$this->allowed(true)) return;
 		try {
 			$id = $this->storeId();
 			if ($id < 0 || !isset($this->request->get['store_id']) || !$this->user->hasPermission('access','sale/order')) throw new \InvalidArgumentException();
 			$this->load->model('extension/ocn_quick_order/desk');
-			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post,(int)$this->user->getId());
+			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post,(int)$this->user->getId(),$this->repeatDelay($id));
 			$json = ['success'=>true];
 		} catch (\Throwable) {
 			$json = ['error'=>$this->language->get('error_call')];
@@ -355,7 +360,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$this->load->model('setting/setting');
 			$zone = $this->model_setting_setting->getValue('config_timezone', $id) ?: $this->config->get('config_timezone') ?: 'UTC';
 			$this->load->model('extension/ocn_quick_order/calls');
-			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone), (int)$this->user->getId());
+			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone), (int)$this->user->getId(),$this->repeatDelay($id));
 		} catch (\InvalidArgumentException $e) {
 			$json = ['error' => $this->language->get('error_call')];
 		} catch (\Throwable $e) {
@@ -596,7 +601,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		}
 		$settings[Fields::CUSTOM] = Fields::custom($custom);
 		try {
-			$settings[Workflow::KEY] = Workflow::read($current);
+			$baseFlow = Workflow::read($current);
+			$settings[Workflow::KEY] = array_intersect_key($baseFlow, Workflow::DEFAULTS);
+			$settings[Workflow::RULES] = array_intersect_key($baseFlow, Workflow::EXTENDED);
 			if (isset($post[Workflow::KEY])) {
 				if (!$this->user->hasPermission('access','sale/order')) throw new \InvalidArgumentException();
 				$draft = $post[Workflow::KEY];
@@ -606,6 +613,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				$flow = Workflow::settings($draft);
 				if (array_diff($flow['pool'], array_keys(Workflow::managers($this->db)))) throw new \InvalidArgumentException();
 				$settings[Workflow::KEY] = $flow;
+				if (isset($post[Workflow::RULES])) $settings[Workflow::RULES] = Workflow::rules($post[Workflow::RULES]);
 			}
 		} catch (\InvalidArgumentException) {
 			$this->response->setOutput(json_encode(['error'=>['warning'=>$this->language->get('error_flow')]]));

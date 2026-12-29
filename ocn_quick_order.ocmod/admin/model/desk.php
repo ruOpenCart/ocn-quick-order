@@ -69,7 +69,7 @@ class Desk extends \Opencart\System\Engine\Model {
 		return compact('priority','manager','state','page','pages','rows','stats','jobs','total');
 	}
 
-	public function change(int $store, array $post, int $actor = 0): void {
+	public function change(int $store, array $post, int $actor = 0, int $repeat = 0): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
 		if (isset($post['retry'])) {
 			$id = $this->number($post['retry']);
@@ -94,13 +94,15 @@ class Desk extends \Opencart\System\Engine\Model {
 				if (!$current || (int)$current['revision'] !== $revision) throw new \InvalidArgumentException();
 				$flag = in_array($action,['urgent','normal'],true);
 				$values = $action === 'owner' ? "manager_id=$owner" : "outcome='$action',due_utc=NULL";
+				if ($action === 'missed' && $repeat) $values = "outcome='missed',due_utc=UTC_TIMESTAMP()+INTERVAL $repeat MINUTE";
 				if ($flag) $values = 'outcome=outcome';
 				if ($revision) {
 					$this->db->query("UPDATE {$t}_call SET $values, revision=revision+1 WHERE $key AND revision=$revision");
 				} else {
-					$status = $flag || $action === 'owner' ? 'open' : $action;
+					$status = ($flag || $action === 'owner') ? 'open' : $action;
+					$due = $action === 'missed' && $repeat ? "UTC_TIMESTAMP()+INTERVAL $repeat MINUTE" : 'NULL';
 					$id = $action === 'owner' ? $owner : 0;
-					$this->db->query("INSERT INTO {$t}_call SET store_id=$store,order_id=$order,manager_id=$id,outcome='$status',note='',revision=1");
+					$this->db->query("INSERT INTO {$t}_call SET store_id=$store,order_id=$order,manager_id=$id,outcome='$status',due_utc=$due,note='',revision=1");
 				}
 				if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
 				Workflow::record($this->db,$store,$order,$actor,$action);

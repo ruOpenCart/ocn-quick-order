@@ -12,7 +12,7 @@ class Calls extends \Opencart\System\Engine\Model {
 		return (int)$value;
 	}
 
-	public function agenda(int $store, array $post, \DateTimeZone $zone, int $actor = 0): array {
+	public function agenda(int $store, array $post, \DateTimeZone $zone, int $actor = 0, int $repeat = 0): array {
 		$table = DB_PREFIX . 'ocn_quick_order_call';
 		$orders = DB_PREFIX . 'order';
 		$marks = DB_PREFIX . 'ocn_quick_order';
@@ -39,7 +39,7 @@ class Calls extends \Opencart\System\Engine\Model {
 				if (mb_strlen($note) > 1000 || str_contains($note, "\0")) throw new \InvalidArgumentException();
 				if (in_array($outcome, ['done','declined'], true)) $due = '';
 				if ($outcome === 'later' && !$due) throw new \InvalidArgumentException();
-				$date = 'NULL';
+				$date = $outcome === 'missed' && $repeat ? "UTC_TIMESTAMP()+INTERVAL $repeat MINUTE" : 'NULL';
 				if ($due !== '') {
 					$time = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $due, $zone);
 					if (!$time || $time->format('Y-m-d\TH:i') !== $due || $due < '1001' || $due >= '9999') throw new \InvalidArgumentException();

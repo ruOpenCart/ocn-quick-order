@@ -226,6 +226,13 @@
                   <label>{{ flow_lead }}<input class="form-control" type="number" min="1" max="1440" name="module_quick_order_flow[lead]" value="{{ flow.lead }}" data-flow/></label>
                 </div>
               </div>
+              <label class="form-check form-switch mt-2"><input type="checkbox" class="form-check-input" data-flow name="module_quick_order_rules[balanced]" {% if flow.balanced %}checked{% endif %}/> {{ flow_balanced }}</label>
+              <div class="row g-2">
+                {% for key in ['initial','repeat'] %}
+                  <label class="col-md-6">{{ _context['flow_' ~ key] }}<input class="form-control" type="number" min="0" max="10080" name="module_quick_order_rules[{{ key }}]" value="{{ flow[key] }}" data-flow required/></label>
+                {% endfor %}
+              </div>
+              <p class="form-text">{{ flow_events }}</p>
               <p class="form-text">{{ help_automation }}</p>
             </fieldset>
             <fieldset class="quick_order-extra">

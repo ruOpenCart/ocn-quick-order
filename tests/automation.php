@@ -85,3 +85,10 @@ verify($row['sip']==='sip:+12025550100@pbx.example.test' && $row['tel']==='tel:+
 	&& !str_contains(json_encode($row['activity']),'5550100'),'dial and card history without phone');
 putenv('OCN_QO_SIP_DOMAIN_0');
 verify(!isset($calls->agenda(0,$input,$zone)['current']['sip']),'SIP requires configured PBX');
+
+$desk->change(0,['action'=>'missed','items'=>[42=>'5']],1,120);
+verify((int)$db->query("SELECT TIMESTAMPDIFF(MINUTE,UTC_TIMESTAMP(),due_utc) AS minutes FROM oc_ocn_quick_order_call WHERE order_id=42")->row['minutes']>=119,'missed call rescheduled');
+$db->query("INSERT INTO oc_order SET order_id=44,store_id=0");
+Workflow::created($db,0,44,$settings+['balanced'=>1,'initial'=>15],[]);
+$next=$db->query("SELECT manager_id,due_utc FROM oc_ocn_quick_order_call WHERE order_id=44")->row;
+verify((int)$next['manager_id']===2 && !empty($next['due_utc']),'least loaded manager and initial call');
