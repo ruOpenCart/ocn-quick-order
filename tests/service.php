@@ -113,3 +113,43 @@ $bulk=$desk->listing(88,['page'=>'4000'],[5],$zone,['dashboard'=>1,'report'=>1])
 verify($bulk['total']===100000 && count($bulk['rows'])===25 && $bulk['pages']===4000 && count($bulk['trend'])===2 &&
 	array_sum(array_column($bulk['stats'],'paid'))===100000 && (float)$bulk['trend'][0]['revenue']===10000000.0,
 	'100000 requests, staff, currencies, trend, page 4000, '.round(1000*(microtime(true)-$start)).' ms');
+
+// Exercise the public actions with a real OpenCart registry and disposable order data.
+require_once "$package/catalog/controller/module/quick_order.php";
+$fixture = new class {
+	public array $server=['REQUEST_METHOD'=>'POST'], $post=[], $headers=[], $data=['customer_token'=>'example'], $view=[];
+	public string $output='';
+	public function getId(){return 7;}
+	public function isLogged(){return true;}
+	public function model($name){}
+	public function language(...$args){}
+	public function view($name,$data){$this->view=$data;return 'example';}
+	public function getSetting(...$args){return ['module_quick_order_status'=>1,'module_quick_order_order_status_id'=>17,
+		Sales::KEY=>['account'=>1,'api'=>1],Schedule::KEY=>['enabled'=>1]+Schedule::defaults()];}
+	public function addHeader($value){$this->headers[]=$value;}
+	public function setOutput($value){$this->output=$value;}
+	public function link($name,...$args){return $name;}
+	public function redirect($url){}
+};
+foreach (['load','model_setting_setting','customer','request','response','url','session'] as $key) $r->set($key,$fixture);
+$r->set('model_checkout_order',$orderFixture);
+foreach (['config_void_status_id'=>16,'config_processing_status'=>[2],'config_complete_status'=>[5],'config_timezone'=>'UTC'] as $key=>$value) $r->get('config')->set($key,$value);
+$controller = new Opencart\Catalog\Controller\Extension\OcnQuickOrder\Module\QuickOrder($r);
+$controller->exchange();
+verify(in_array('HTTP/1.1 403 Forbidden',$fixture->headers,true),'exchange rejects missing credentials');
+$key=bin2hex(random_bytes(24));
+putenv("OCN_QO_API_TOKEN_0=$key");
+$fixture->server+=['HTTPS'=>'on','HTTP_AUTHORIZATION'=>'Bearer '.$key];
+$fixture->post=['action'=>'list'];
+$controller->exchange();
+putenv('OCN_QO_API_TOKEN_0');
+verify(!empty(json_decode($fixture->output,true)['orders']),'authorized exchange reads store');
+$data=['orders'=>[['view'=>'index.php?route=account/order.info&amp;order_id=39']]];
+$event->account($route,$data);
+verify($data['content_top']==='example' && $fixture->view['rows'][0]['editable'],'account owner sees active order');
+$fixture->post=['order'=>'39','action'=>'cancel','ack'=>'1','revision'=>'1','csrf'=>'invalid'];
+$controller->manage();
+verify(isset($fixture->data['qo_account']) && !isset($fixture->data['qo_flash']),'account cancellation requires CSRF');
+$fixture->post['csrf']=$fixture->view['csrf'];
+$controller->manage();
+verify($fixture->data['qo_flash']==='saved' && (int)$db->query("SELECT order_status_id FROM oc_order WHERE order_id=39")->row['order_status_id']===16,'owner cancellation with acknowledgment');
