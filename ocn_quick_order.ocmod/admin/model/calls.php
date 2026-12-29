@@ -12,7 +12,7 @@ class Calls extends \Opencart\System\Engine\Model {
 		return (int)$value;
 	}
 
-	public function agenda(int $store, array $post, \DateTimeZone $zone): array {
+	public function agenda(int $store, array $post, \DateTimeZone $zone, int $actor = 0): array {
 		$table = DB_PREFIX . 'ocn_quick_order_call';
 		$orders = DB_PREFIX . 'order';
 		$marks = DB_PREFIX . 'ocn_quick_order';
@@ -46,15 +46,38 @@ class Calls extends \Opencart\System\Engine\Model {
 					$date = "'" . $time->setTimezone($utc)->format('Y-m-d H:i:s') . "'";
 				}
 				$values = "manager_id=$manager, outcome='$outcome', note='" . $this->db->escape($note) . "', due_utc=$date";
-				if (!$revision) {
-					$this->db->query("INSERT INTO $table SET store_id=$store,order_id=$order,$values,revision=1 ON DUPLICATE KEY UPDATE revision=revision");
-				} else {
-					$this->db->query("UPDATE $table SET $values,revision=revision+1 WHERE $key AND revision=$revision");
+				$this->db->query('START TRANSACTION');
+				try {
+					if (!$revision) {
+						$this->db->query("INSERT INTO $table SET store_id=$store,order_id=$order,$values,revision=1 ON DUPLICATE KEY UPDATE revision=revision");
+					} else {
+						$this->db->query("UPDATE $table SET $values,revision=revision+1 WHERE $key AND revision=$revision");
+					}
+					if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
+					$this->db->query("UPDATE {$marks}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
+					Workflow::record($this->db,$store,$order,$actor,$outcome);
+					$this->db->query('COMMIT');
+				} catch (\Throwable $e) {
+					$this->db->query('ROLLBACK');
+					throw $e;
 				}
-				if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
-				$this->db->query("UPDATE {$marks}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
 			}
 			$current = $this->db->query("SELECT * FROM $table WHERE $key")->row;
+			if (isset($post['desk'])) {
+				$number = (string)($this->db->query("SELECT telephone FROM `$orders` WHERE $key")->row['telephone'] ?? '');
+				$number = preg_replace('/[ ().-]/', '', $number);
+				$domain = (string)getenv('OCN_QO_SIP_DOMAIN_' . $store, true);
+				if (preg_match('/^\+?[0-9]{3,15}$/D', $number)) {
+					$current['tel'] = 'tel:' . $number;
+					if (filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) $current['sip'] = 'sip:' . $number . '@' . $domain;
+				}
+				if (isset($post['dial'])) {
+					$mode = $post['dial'];
+					if (!in_array($mode, ['tel','sip'], true) || empty($current[$mode])) throw new \InvalidArgumentException();
+					Workflow::record($this->db,$store,$order,$actor,$mode);
+				}
+				$current['activity'] = $this->db->query("SELECT actor,action,created FROM {$marks}_activity WHERE $key ORDER BY id DESC LIMIT 50")->rows;
+			}
 			if (!empty($current['due_utc'])) $current['due'] = (new \DateTimeImmutable($current['due_utc'], $utc))->setTimezone($zone)->format('Y-m-d\TH:i');
 		}
 		$page = max(1, min(1000000, $this->number($post['page'] ?? '1')));

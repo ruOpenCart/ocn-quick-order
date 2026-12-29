@@ -64,3 +64,24 @@ $sent=[];
 $queue->tick(0,$settings,$transport);
 verify(!$sent && !$desk->listing(0,['state'=>'late'],[5],$zone)['total'],'completed call silent');
 verify($desk->listing(0,['state'=>'done'],[5],$zone)['stats'][0]['minutes']!==null,'first handling measured');
+
+require_once "$package/admin/model/calls.php";
+$calls = new Opencart\Admin\Model\Extension\OcnQuickOrder\Calls($r);
+$db->query("UPDATE oc_order SET telephone='+1 (202) 555-0100' WHERE order_id=42");
+putenv('OCN_QO_SIP_DOMAIN_0=pbx.example.test');
+$desk->change(0,['action'=>'urgent','items'=>[42=>'3']],2);
+verify($desk->listing(0,['priority'=>'urgent'],[5],$zone)['total']===1 && !$desk->listing(1,['priority'=>'urgent'],[5],$zone)['total'],'priority by store');
+try {
+	$desk->change(0,['action'=>'open','items'=>[42=>'3']],1);
+	throw new LogicException('revision');
+} catch (InvalidArgumentException) {
+	verify($desk->listing(0,['state'=>'done'],[5],$zone)['total']===1,'stale card rejected');
+}
+$desk->change(0,['action'=>'open','items'=>[42=>'4']],1);
+$input=['order'=>'42','desk'=>1];
+$row=$calls->agenda(0,$input+['dial'=>'sip'],$zone,2)['current'];
+verify($row['sip']==='sip:+12025550100@pbx.example.test' && $row['tel']==='tel:+12025550100'
+	&& array_column(array_slice($row['activity'],0,3),'action')===['sip','open','urgent']
+	&& !str_contains(json_encode($row['activity']),'5550100'),'dial and card history without phone');
+putenv('OCN_QO_SIP_DOMAIN_0');
+verify(!isset($calls->agenda(0,$input,$zone)['current']['sip']),'SIP requires configured PBX');

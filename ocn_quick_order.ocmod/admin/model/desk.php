@@ -20,6 +20,8 @@ class Desk extends \Opencart\System\Engine\Model {
 		) q ON q.order_id=o.order_id
 		LEFT JOIN {$t}_call c ON c.order_id=o.order_id AND c.store_id=o.store_id
 		LEFT JOIN {$t}_flow f ON f.order_id=o.order_id AND f.store_id=o.store_id
+		LEFT JOIN {$t}_activity a ON a.id=(SELECT MAX(h.id) FROM {$t}_activity h
+			WHERE h.store_id=o.store_id AND h.order_id=o.order_id AND h.action IN ('urgent','normal'))
 		WHERE o.store_id=$store";
 	}
 
@@ -27,7 +29,10 @@ class Desk extends \Opencart\System\Engine\Model {
 		$manager = $filters['manager'] ?? '';
 		$state = $filters['state'] ?? '';
 		$page = max(1, min(100000, $this->number($filters['page'] ?? '1')));
+		$priority = $filters['priority'] ?? '';
+		if (!in_array($priority, ['', 'urgent', 'normal'], true)) throw new \InvalidArgumentException();
 		$sql = $this->source($store);
+		if ($priority !== '') $sql .= " AND COALESCE(a.action,'normal')='$priority'";
 		if ($manager !== '') $sql .= ' AND COALESCE(c.manager_id,0)=' . $this->number($manager);
 		$sql .= match ($state) {
 			'' => '',
@@ -52,8 +57,8 @@ class Desk extends \Opencart\System\Engine\Model {
 		$page = min($page, $pages);
 		$offset = ($page - 1) * 25;
 		$rows = $this->db->query("SELECT o.order_id,o.date_added,o.currency_code,ROUND(o.total*o.currency_value,4) AS amount,
-			c.manager_id,c.outcome,c.revision,c.due_utc,c.due_utc<UTC_TIMESTAMP() AS late,f.utm
-			$sql ORDER BY late DESC,c.due_utc IS NULL,c.due_utc,o.order_id DESC LIMIT $offset,25")->rows;
+			COALESCE(a.action,'normal') AS priority,c.manager_id,c.outcome,c.revision,c.due_utc,c.due_utc<UTC_TIMESTAMP() AS late,f.utm
+			$sql ORDER BY late DESC,priority DESC,c.due_utc IS NULL,c.due_utc,o.order_id DESC LIMIT $offset,25")->rows;
 		foreach ($rows as &$row) {
 			if ($row['due_utc']) $row['due'] = (new \DateTimeImmutable($row['due_utc'], new \DateTimeZone('UTC')))->setTimezone($zone)->format('Y-m-d H:i');
 			$row['tags'] = json_decode($row['utm'] ?? '', true) ?: [];
@@ -61,10 +66,10 @@ class Desk extends \Opencart\System\Engine\Model {
 		$table = DB_PREFIX . 'ocn_quick_order_job';
 		$jobs = $this->db->query("SELECT id,order_id,channel,kind,state,code,attempts,updated FROM $table
 			WHERE store_id=$store ORDER BY state IN ('failed','unknown') DESC,id DESC LIMIT 50")->rows;
-		return compact('manager','state','page','pages','rows','stats','jobs','total');
+		return compact('priority','manager','state','page','pages','rows','stats','jobs','total');
 	}
 
-	public function change(int $store, array $post): void {
+	public function change(int $store, array $post, int $actor = 0): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
 		if (isset($post['retry'])) {
 			$id = $this->number($post['retry']);
@@ -75,7 +80,7 @@ class Desk extends \Opencart\System\Engine\Model {
 		}
 		$action = $post['action'] ?? '';
 		$items = $post['items'] ?? [];
-		if (!is_array($items) || !$items || count($items)>25 || !in_array($action, ['owner','done','declined'], true)) throw new \InvalidArgumentException();
+		if (!is_array($items) || !$items || count($items)>25 || !in_array($action, ['owner','done','declined','open','missed','urgent','normal'], true)) throw new \InvalidArgumentException();
 		$owner = $this->number($post['owner'] ?? '0');
 		if ($owner && !isset(Workflow::managers($this->db)[$owner])) throw new \InvalidArgumentException();
 		$this->db->query('START TRANSACTION');
@@ -87,16 +92,19 @@ class Desk extends \Opencart\System\Engine\Model {
 				$key = "store_id=$store AND order_id=$order";
 				$current = $this->db->query("SELECT c.revision " . $this->source($store) . " AND o.order_id=$order FOR UPDATE")->row;
 				if (!$current || (int)$current['revision'] !== $revision) throw new \InvalidArgumentException();
+				$flag = in_array($action,['urgent','normal'],true);
 				$values = $action === 'owner' ? "manager_id=$owner" : "outcome='$action',due_utc=NULL";
+				if ($flag) $values = 'outcome=outcome';
 				if ($revision) {
 					$this->db->query("UPDATE {$t}_call SET $values, revision=revision+1 WHERE $key AND revision=$revision");
 				} else {
-					$status = $action === 'owner' ? 'open' : $action;
+					$status = $flag || $action === 'owner' ? 'open' : $action;
 					$id = $action === 'owner' ? $owner : 0;
 					$this->db->query("INSERT INTO {$t}_call SET store_id=$store,order_id=$order,manager_id=$id,outcome='$status',note='',revision=1");
 				}
 				if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
-				if ($action !== 'owner') $this->db->query("UPDATE {$t}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
+				Workflow::record($this->db,$store,$order,$actor,$action);
+				if (!$flag && $action !== 'owner') $this->db->query("UPDATE {$t}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
 			}
 			$this->db->query('COMMIT');
 		} catch (\Throwable $e) {

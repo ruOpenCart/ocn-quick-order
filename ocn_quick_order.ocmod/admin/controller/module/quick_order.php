@@ -312,8 +312,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['back'] = $this->url->link(self::ROUTE,$base);
 		$data['work'] = $this->url->link(self::ROUTE . '.work',$base,true);
 		$data['calls'] = $this->url->link(self::ROUTE . '.calls',$base,true);
+		$data['actor'] = (int)$this->user->getId();
 		$data['script'] = filemtime(dirname(__DIR__, 2) . '/view/javascript/desk.js');
-		$base .= '&state=' . $data['state'] . '&manager=' . $data['manager'];
+		$base .= '&priority=' . $data['priority'] . '&state=' . $data['state'] . '&manager=' . $data['manager'];
 		$data['previous'] = $url($base . '&page=' . ($data['page'] - 1));
 		$data['next'] = $url($base . '&page=' . ($data['page'] + 1));
 		foreach ($data['stats'] as &$stat) {
@@ -336,7 +337,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$id = $this->storeId();
 			if ($id < 0 || !isset($this->request->get['store_id']) || !$this->user->hasPermission('access','sale/order')) throw new \InvalidArgumentException();
 			$this->load->model('extension/ocn_quick_order/desk');
-			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post);
+			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post,(int)$this->user->getId());
 			$json = ['success'=>true];
 		} catch (\Throwable) {
 			$json = ['error'=>$this->language->get('error_call')];
@@ -354,7 +355,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$this->load->model('setting/setting');
 			$zone = $this->model_setting_setting->getValue('config_timezone', $id) ?: $this->config->get('config_timezone') ?: 'UTC';
 			$this->load->model('extension/ocn_quick_order/calls');
-			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone));
+			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone), (int)$this->user->getId());
 		} catch (\InvalidArgumentException $e) {
 			$json = ['error' => $this->language->get('error_call')];
 		} catch (\Throwable $e) {

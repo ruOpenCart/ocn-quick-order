@@ -61,6 +61,12 @@ final class Workflow {
 
 	public static function install(object $db): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
+		$db->query("CREATE TABLE IF NOT EXISTS {$t}_activity (
+			id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,actor INT UNSIGNED NOT NULL,
+			action VARCHAR(20) NOT NULL,created DATETIME NOT NULL,
+			KEY history(store_id,order_id,id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 		$db->query("CREATE TABLE IF NOT EXISTS {$t}_flow (
 			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,
 			created DATETIME NOT NULL,first_action DATETIME NULL,utm VARCHAR(1024) NOT NULL DEFAULT '',
@@ -73,6 +79,14 @@ final class Workflow {
 			updated DATETIME NOT NULL,code INT NOT NULL DEFAULT 0,target CHAR(64) NOT NULL DEFAULT '',
 			UNIQUE KEY delivery(store_id,order_id,channel,kind,revision),KEY schedule(state,available)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+	}
+
+	public static function record(object $db, int $store, int $order, int $actor, string $action): void {
+		if (!in_array($action, ['owner','open','done','declined','later','missed','urgent','normal','tel','sip'], true)) {
+			throw new \InvalidArgumentException();
+		}
+		$table = DB_PREFIX . 'ocn_quick_order_activity';
+		$db->query("INSERT INTO $table SET store_id=$store,order_id=$order,actor=$actor,action='$action',created=UTC_TIMESTAMP()");
 	}
 
 	public static function attribution(array $post): array {
