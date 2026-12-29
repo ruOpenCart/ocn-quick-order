@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ sales_title }}</title>
 </head><body><main>
-<h1>{{ sales_title }}</h1>
+<h1>{{ sales_title }} #{{ order_id }}</h1>
 {% if result %}<p role="status">{{ result|e }}</p>{% else %}
 <p>{{ sales_help }}</p>
 <form method="post">

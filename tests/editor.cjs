@@ -44,6 +44,8 @@ foreach ($codes as $code) {
     }
     foreach (['edit', 'read'] as $mode) {
         $pages[$code][$mode] = $twig->render('editor', [
+            'desk'=>$mode==='edit' ? '/desk':'','pool'=>[1=>'Demo'],
+            'flow'=>Opencart\System\Library\Extension\OcnQuickOrder\Workflow::read([]),
             'visibility' => Visibility::defaults(), 'visibility_sections' => Visibility::SECTIONS,
             'layout_options' => Appearance::LAYOUT, 'layout' => Appearance::layout([]),
             'appearance_options' => Appearance::OPTIONS, 'appearance' => Appearance::read([]),
@@ -222,6 +224,17 @@ async function run() {
         // Journal input bubbles through the panel containing the manager resend prompt.
         await page.locator('#journal-product_id').dispatchEvent('input')
         if (mode === 'edit') {
+          await page.click('#quick_order-tab-flow')
+          const sales = page.locator('#quick_order-flow fieldset').filter({has:page.locator('[name="module_quick_order_sales[shifts]"]')})
+          assert.equal(await sales.locator('input:checked').count(), 0)
+          await sales.locator('summary').first().click()
+          await sales.locator('select').first().selectOption('1')
+          assert.equal(await sales.locator('[name="module_quick_order_sales[roster][0][days]"]').inputValue(), '12345')
+          assert.equal(await sales.locator('[name="module_quick_order_sales[roster][0][time]"]').inputValue(), '09:00-18:00')
+          await sales.locator('summary').nth(1).click()
+          await sales.locator('[name="module_quick_order_sales[rules][0][type]"]').selectOption('category')
+          await sales.locator('[name="module_quick_order_sales[rules][0][value]"]').fill('20')
+          assert(await sales.evaluate(el => el.scrollWidth <= el.clientWidth + 2))
           await page.click('#quick_order-tab-fields')
           const callback = page.locator('[data-extra=callback_time] [data-flag=enabled]')
           const schedule = page.locator('#input-schedule')

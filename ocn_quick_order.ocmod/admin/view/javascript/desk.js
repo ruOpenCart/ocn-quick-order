@@ -57,6 +57,7 @@
         request(labels.calls, new URLSearchParams({order, desk:'1', issue}), data => {
           const url = new URL(link.dataset.ticketUrl)
           url.searchParams.set('purpose', issue)
+          url.searchParams.set('order', order)
           url.hash = data.current.ticket
           link.value = url.href
           link.hidden = false

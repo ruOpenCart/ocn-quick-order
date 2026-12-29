@@ -682,7 +682,13 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				if (array_diff($flow['pool'], array_keys(Workflow::managers($this->db)))) throw new \InvalidArgumentException();
 				$settings[Workflow::KEY] = $flow;
 				if (isset($post[Sales::KEY])) {
-					$sales = Sales::settings($post[Sales::KEY]);
+					$draftSales = $post[Sales::KEY];
+					if (is_array($draftSales['templates'] ?? null)) {
+						foreach ($draftSales['templates'] as $key=>$text) {
+							if (is_string($text)) $draftSales['templates'][$key] = htmlspecialchars_decode($text,ENT_QUOTES);
+						}
+					}
+					$sales = Sales::settings($draftSales);
 					if ($sales['shifts']) {
 						if (!$flow['assign'] || !$sales['roster']) throw new \InvalidArgumentException();
 						$roster = array_column($sales['roster'],'id');

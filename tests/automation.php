@@ -122,17 +122,19 @@ verify(array_column($card['related'],'order_id')==[44,42] && $card['activity'][0
 $noop = static function(){ throw new RuntimeException(); };
 $token = Sales::issue($db,0,42,1,'confirm',$contact);
 foreach ([[1,$token,'confirm'],[0,$token,'reorder'],[0,$card['ticket'],'confirm']] as [$shop,$value,$kind]) {
-	try { Sales::redeem($db,$shop,$value,$kind,$contact,$noop); verify(false,'link scope'); }
+	try { Sales::redeem($db,$shop,$value,$kind,$contact,$noop,42); verify(false,'link scope'); }
 	catch (InvalidArgumentException) { verify(true,'wrong store, action or replaced token rejected'); }
 }
-verify(Sales::redeem($db,0,$token,'confirm',$contact,$noop)===42,'customer confirmation');
-try { Sales::redeem($db,0,$token,'confirm',$contact,$noop); verify(false,'replay'); }
+try { Sales::redeem($db,0,$token,'confirm',$contact,$noop,43); verify(false,'order mismatch'); }
+catch (InvalidArgumentException) { verify(true,'order number bound to customer action'); }
+verify(Sales::redeem($db,0,$token,'confirm',$contact,$noop,42)===42,'customer confirmation');
+try { Sales::redeem($db,0,$token,'confirm',$contact,$noop,42); verify(false,'replay'); }
 catch (InvalidArgumentException) { verify(true,'replay rejected'); }
 $token = Sales::issue($db,0,42,1,'reorder',$contact);
-try { Sales::redeem($db,0,$token,'reorder',$contact,$noop); } catch (RuntimeException) {}
+try { Sales::redeem($db,0,$token,'reorder',$contact,$noop,42); } catch (RuntimeException) {}
 verify($db->query("SELECT 1 FROM oc_ocn_quick_order_link WHERE order_id=42")->num_rows===1,'failed cart preserves link');
 $db->query("UPDATE oc_ocn_quick_order_link SET expires=UTC_TIMESTAMP()-INTERVAL 1 MINUTE");
-try { Sales::redeem($db,0,$token,'reorder',$contact,$noop); verify(false,'expired'); }
+try { Sales::redeem($db,0,$token,'reorder',$contact,$noop,42); verify(false,'expired'); }
 catch (InvalidArgumentException) { verify(true,'expiry enforced'); }
 
 $report = Sales::settings(['report'=>1,'monitor'=>1]);

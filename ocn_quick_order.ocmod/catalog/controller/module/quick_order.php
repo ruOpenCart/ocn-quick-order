@@ -25,7 +25,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$route = 'extension/ocn_quick_order/module/quick_order';
 		$this->load->language($route);
 		$purpose = $this->request->get['purpose'] ?? '';
-		$data = ['purpose'=>$purpose === 'reorder' ? 'reorder' : 'confirm'];
+		$orderId = (int)($this->request->get['order'] ?? 0);
+		$data = ['order_id'=>$orderId,'code'=>$this->config->get('config_language'),'purpose'=>$purpose === 'reorder' ? 'reorder' : 'confirm'];
 		if ($this->request->server['REQUEST_METHOD'] === 'POST') {
 			try {
 				$post = $this->request->post;
@@ -38,7 +39,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				if (empty($settings['module_quick_order_status'])) throw new DomainException();
 				$sales = \Opencart\System\Library\Extension\OcnQuickOrder\Workflow::read($settings)['sales'];
 				\Opencart\System\Library\Extension\OcnQuickOrder\Sales::redeem($this->db,$store,$post['ticket'] ?? '',$purpose,$sales,
-					function(int $order) { $this->model_extension_ocn_quick_order_module_quick_order->restoreCart($order); });
+					function(int $order) { $this->model_extension_ocn_quick_order_module_quick_order->restoreCart($order); },$orderId);
 				unset($this->session->data['qo_customer']);
 				if ($purpose === 'reorder') {
 					$this->response->redirect($this->url->link('checkout/cart','language='.$this->config->get('config_language'),true));

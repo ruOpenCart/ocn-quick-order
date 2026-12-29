@@ -19,7 +19,7 @@ final class Sales {
 		$data['late'] = self::number($raw['late'] ?? 0,10080);
 		foreach (['roster','rules','templates'] as $name) {
 			$rows = $raw[$name] ?? [];
-			if (!is_array($rows) || count($rows)>12) throw new \InvalidArgumentException();
+			if (!is_array($rows) || count($rows)>($name==='templates' ? 3 : 12)) throw new \InvalidArgumentException();
 			$data[$name] = [];
 			foreach ($rows as $row) {
 				if ($name === 'templates') {
@@ -95,7 +95,7 @@ final class Sales {
 		return $token;
 	}
 
-	public static function redeem(object $db,int $store,string $token,string $purpose,array $settings,callable $restore): int {
+	public static function redeem(object $db,int $store,string $token,string $purpose,array $settings,callable $restore, int $expectedOrder): int {
 		if (!in_array($purpose,['confirm','reorder'],true) || empty($settings[$purpose === 'confirm' ? 'confirm' : 'profile'])
 			|| !preg_match('/^[a-f0-9]{64}$/D',$token)) throw new \InvalidArgumentException();
 		$digest = hash('sha256',$token);
@@ -105,7 +105,7 @@ final class Sales {
 		try {
 			$row = $db->query("SELECT order_id FROM {$t}_link JOIN `$o` USING(store_id,order_id) WHERE store_id=$store AND digest='$digest'
 				AND purpose='$purpose' AND expires>UTC_TIMESTAMP() AND order_status_id>0 FOR UPDATE")->row;
-			if (!$row) throw new \InvalidArgumentException();
+			if (!$row || (int)$row['order_id']!==$expectedOrder) throw new \InvalidArgumentException();
 			$order = (int)$row['order_id'];
 			if ($purpose === 'reorder') $restore($order);
 			$db->query("DELETE FROM {$t}_link WHERE digest='$digest'");
