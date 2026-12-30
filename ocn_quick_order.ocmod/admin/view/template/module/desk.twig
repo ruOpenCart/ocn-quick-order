@@ -169,6 +169,10 @@
         {% if can_edit_order %}
           <details class="mb-2"><summary>{{ service_editor }}</summary>
             <ul data-order-lines></ul>
+            {% if sales.inline %}
+              <p>{{ service_stored }} <strong data-stored></strong></p>
+              <button type="button" class="btn btn-primary" hidden data-inline data-stale="{{ service_stale|e }}">{{ service_open }}</button>
+            {% endif %}
             <p class="small">{{ service_edit_help }}</p>
             <a class="btn btn-outline-primary" target="_blank" rel="noopener noreferrer" data-modify="{{ order_url|e }}">{{ service_edit }}</a>
           </details>
@@ -225,6 +229,12 @@
         <button type="button" class="btn btn-light" data-close>{{ button_cancel }}</button>
       </form>
     </dialog>
+    {% if can_edit_order and sales.inline %}
+      <dialog class="rounded border-0 shadow" style="width:96vw" data-native aria-label="{{ service_edit|e }}">
+        <button type="button" class="btn btn-light mb-2" data-return>{{ service_return }}</button>
+        <iframe class="w-100 border-0" style="height:72vh" title="{{ service_edit|e }}" referrerpolicy="no-referrer"></iframe>
+      </dialog>
+    {% endif %}
   </main>
 </div>
 <script src="../extension/ocn_quick_order/admin/view/javascript/desk.js?v={{ script }}"></script>

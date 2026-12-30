@@ -233,7 +233,7 @@
             <fieldset class="quick_order-extra">
               <legend>{{ sales_title }}</legend>
               <div class="row g-2">
-                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor','editor','checkout','account','sequence','api','dashboard'] %}
+                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard'] %}
                   <div class="col-md-6"><label class="form-check form-switch"><input class="form-check-input" data-flow type="checkbox" name="{{ prefix }}[{{ feature }}]" {% if sales[feature] %}checked{% endif %}/> {{ _context['sales_' ~ feature]|default(_context['service_' ~ feature]) }}</label></div>
                 {% endfor %}
               </div>

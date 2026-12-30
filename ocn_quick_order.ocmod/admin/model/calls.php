@@ -12,6 +12,30 @@ class Calls extends \Opencart\System\Engine\Model {
 		return (int)$value;
 	}
 
+	// Read the stored order, without applying current catalogue prices or exposing upload codes.
+	private function review(int $store, int $order): array {
+		$prefix = DB_PREFIX;
+		$info = $this->db->query("SELECT currency_code,currency_value,total,date_modified,order_status_id,invoice_no FROM `{$prefix}order` WHERE store_id=$store AND order_id=$order")->row;
+		if (!$info) throw new \InvalidArgumentException();
+		$items = $this->db->query("SELECT order_product_id,product_id,name,quantity,price,total,tax FROM {$prefix}order_product WHERE order_id=$order ORDER BY order_product_id")->rows;
+		$options = $this->db->query("SELECT order_product_id,product_option_id,product_option_value_id,name,value,type FROM {$prefix}order_option WHERE order_id=$order ORDER BY order_option_id")->rows;
+		$choices = [];
+		foreach ($options as $option) {
+			if (in_array($option['type'], ['select','radio','checkbox'], true)) {
+				$choices[$option['order_product_id']][] = $option['name'] . ' — ' . $option['value'];
+			}
+		}
+		$money = fn($value) => $this->currency->format((float)$value, $info['currency_code'], (float)$info['currency_value']);
+		$lines = [];
+		foreach ($items as $item) {
+			$lines[] = [
+				'name' => $item['name'], 'quantity' => $item['quantity'],
+				'price' => $money($item['price']), 'options' => $choices[$item['order_product_id']] ?? []
+			];
+		}
+		return ['lines' => $lines, 'order_total' => $money($info['total']), 'snapshot' => hash('sha256', serialize([$info, $items, $options]))];
+	}
+
 	public function agenda(int $store, array $post, \DateTimeZone $zone, int $actor = 0, int $repeat = 0, array $sales = []): array {
 		$table = DB_PREFIX . 'ocn_quick_order_call';
 		$orders = DB_PREFIX . 'order';
@@ -76,7 +100,9 @@ class Calls extends \Opencart\System\Engine\Model {
 						$current['editable'] = false;
 					}
 				}
-				if (!empty($sales['editor'])) {
+				if (!empty($sales['inline'])) {
+					$current += $this->review($store, $order);
+				} elseif (!empty($sales['editor'])) {
 					$current['lines'] = $this->db->query("SELECT name,quantity FROM " . DB_PREFIX . "order_product WHERE order_id=$order ORDER BY order_product_id LIMIT 50")->rows;
 				}
 				if (!empty($sales['checkout'])) {

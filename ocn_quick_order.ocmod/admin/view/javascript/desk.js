@@ -56,7 +56,50 @@
       for (const line of item.lines || []) {
         const li = document.createElement('li')
         li.textContent = line.name + ' × ' + line.quantity
+        if (line.price) li.textContent += ' · ' + line.price
+        for (const option of line.options || []) {
+          const detail = document.createElement('div')
+          detail.className = 'small text-muted'
+          detail.textContent = option
+          li.append(detail)
+        }
         lines.append(li)
+      }
+    }
+    const open = dialog.querySelector('[data-inline]')
+    if (open) {
+      const native = desk.querySelector('[data-native]')
+      const frame = native.querySelector('iframe')
+      dialog.querySelector('[data-stored]').textContent = item.order_total || ''
+      open.hidden = !item.editable || !item.snapshot
+      const id = order
+      const review = callback => request(labels.calls, new URLSearchParams({order:id, desk:'1'}), data => {
+        if (!dialog.open || order !== id) return
+        customer(data.current)
+        history(data.current, data.managers)
+        callback(data.current)
+      })
+      open.onclick = () => review(current => {
+        if (!current.editable || !current.snapshot || current.snapshot !== item.snapshot ||
+            String(current.revision || 0) !== String(item.revision || 0)) {
+          open.hidden = true
+          const warning = dialog.querySelector('[role=alert]')
+          warning.textContent = open.dataset.stale
+          warning.hidden = false
+          warning.scrollIntoView({block:'nearest'})
+          return
+        }
+        const url = new URL(modify.href)
+        if (url.origin !== location.origin) throw new Error()
+        open.hidden = true
+        frame.src = url.href
+        native.showModal()
+      })
+      native.querySelector('[data-return]').onclick = () => native.close()
+      native.onclose = () => {
+        frame.removeAttribute('src')
+        open.hidden = true
+        review(() => {})
       }
     }
     const checkout = dialog.querySelector('[data-issue=checkout]')

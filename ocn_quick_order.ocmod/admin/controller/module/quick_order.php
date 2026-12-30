@@ -306,7 +306,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$sales['outbound'] = $flow['crm'] && $sales['api'];
 			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
 			$data['sales'] = $sales;
-			$data['can_edit_order'] = $sales['editor'] && $this->user->hasPermission('modify','sale/order');
+			$data['can_edit_order'] = ($sales['editor'] || $sales['inline']) && $this->user->hasPermission('modify','sale/order');
 			if ($sales['monitor']) {
 				$this->load->model('setting/cron');
 				$data['timer'] = $this->model_setting_cron->getCronByCode('ocn_quick_order');
@@ -436,7 +436,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$this->load->model('extension/ocn_quick_order/calls');
 			$flow = $this->workflow($id);
 			if (($this->request->post['issue'] ?? '') === 'checkout' && !$this->user->hasPermission('modify','sale/order')) throw new \InvalidArgumentException();
-			$flow['sales']['editor'] = $flow['sales']['editor'] && $this->user->hasPermission('modify','sale/order');
+			$can_modify = $this->user->hasPermission('modify','sale/order');
+			$flow['sales']['inline'] = $flow['sales']['inline'] && $can_modify;
+			$flow['sales']['editor'] = ($flow['sales']['editor'] || $flow['sales']['inline']) && $can_modify;
 			$flow['sales']['callback'] = (int)$this->model_setting_setting->getValue('module_quick_order_order_status_id',$id);
 			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone), (int)$this->user->getId(),$flow['repeat'],$flow['sales']);
 		} catch (\InvalidArgumentException $e) {

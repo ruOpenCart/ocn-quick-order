@@ -11,7 +11,7 @@ require $argv[1].'/system/storage/vendor/autoload.php';
 $root = $argv[2];
 $lang = $argv[3];
 require "$root/admin/language/$lang/module/quick_order.php";
-$sales = array_fill_keys(['profile','message','confirm','report','monitor','checkout','editor','dashboard','outbound'],1);
+$sales = array_fill_keys(['profile','message','confirm','report','monitor','checkout','editor','inline','dashboard','outbound'],1);
 $sales['templates'] = [$lang==='ru-ru' ? 'Здравствуйте! Подтвердите заказ № {order}.' : 'Please confirm order #{order}.'];
 $_['button_save'] = $lang==='ru-ru' ? 'Сохранить' : 'Save';
 $_['button_cancel'] = $lang==='ru-ru' ? 'Отмена' : 'Cancel';
@@ -42,17 +42,19 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
    const page = await browser.newPage({viewport:{width:lang==='ru-ru'?1728:320,height:1266}})
    page.setDefaultTimeout(6000)
    const errors = []
+   let snapshot = 'first'
    page.on('pageerror',e=>errors.push(e.message))
    await page.route('**/*',r=>{
     const url = new URL(r.request().url())
     if(url.hostname!=='store.invalid') return r.abort()
     if(url.pathname==='/calls') return r.fulfill({json:{current:{
-      in_checkout:true,editable:true,lines:[{name:'Demo',quantity:2}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
+      in_checkout:true,editable:true,snapshot,order_total:'30 USD',lines:[{name:'Demo',quantity:2,price:'15 USD',options:['Size — <XL>']}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
       related:[{order_id:41,date_added:'2026-12-28',outcome:'open'}]},managers:{1:'Demo'}}})
     if(url.pathname.endsWith('.js')){
      const side=url.pathname.endsWith('desk.js')?'admin':'catalog'
      return r.fulfill({contentType:'text/javascript',body:read(root+'/'+side+'/view/javascript/'+path.basename(url.pathname))})
     }
+    if(url.pathname==='/order')return r.fulfill({contentType:'text/html',body:'<main>Native order</main>'})
     if(url.pathname==='/desk')return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><style>'+css+'</style>'+pages.desk})
     if(url.pathname==='/checkout')return r.fulfill({contentType:'text/html',body:pages.checkout})
     if(url.pathname==='/customer')return r.fulfill({contentType:'text/html',body:pages.customer})
@@ -79,14 +81,23 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
    assert(await page.isVisible('[data-in-checkout]'))
    assert.match(await page.innerText('[data-in-checkout]'),/Оформление не завершено|Checkout incomplete/)
    assert.equal(await page.getAttribute('[data-modify]','href'),'/order?id=42#order-product')
-   assert.equal(await page.textContent('[data-order-lines]'),'Demo × 2')
+   assert.equal(await page.textContent('[data-order-lines]'),'Demo × 2 · 15 USDSize — <XL>')
+   assert.equal(await page.textContent('[data-stored]'),'30 USD')
+   await page.click('[data-inline]')
+   await page.frameLocator('[data-native] iframe').locator('main').waitFor()
+   await page.click('[data-return]')
+   await page.waitForSelector('[data-inline]:visible')
+   snapshot = 'second'
+   await page.click('[data-inline]')
+   await page.waitForSelector('dialog [role=alert]:visible')
+   assert.equal(await page.locator('[data-native][open]').count(),0)
    assert.equal(await page.locator('[data-issue=checkout]').count(),1)
    await page.selectOption('[data-reply]',{index:1})
    assert.equal(await page.inputValue('[data-text]'),lang==='ru-ru'?'Здравствуйте! Подтвердите заказ № 42.':'Please confirm order #42.')
    assert.match(await page.getAttribute('[data-chat=wa]','href'),/text=.*42\./)
    await page.selectOption('[name=outcome]','declined')
    await page.selectOption('[name=reason]','price')
-   assert(await page.locator('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+   assert(await page.locator('dialog[open]').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
    if (process.argv[3] && lang==='ru-ru') {
      await page.locator('dialog details').last().locator('summary').click()
      await page.mouse.move(0,0)
