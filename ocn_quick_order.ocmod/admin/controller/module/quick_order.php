@@ -1,5 +1,6 @@
 <?php
 namespace Opencart\Admin\Controller\Extension\OcnQuickOrder\Module;
+use Opencart\System\Library\Extension\OcnQuickOrder\Commerce;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow, Sales};
 require_once dirname(__DIR__, 3) . '/system/library/workflow.php';
@@ -81,6 +82,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			return;
 		}
 
+		Commerce::drain($this->db);
 		$this->load->model('setting/event');
 
 		$this->load->model('setting/cron');
@@ -444,6 +446,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$row = \Opencart\System\Library\Extension\OcnQuickOrder\Service::pending($this->db,$id,$order,$status);
 			$key = "store_id=$id AND order_id=$order";
 			$t = DB_PREFIX . 'ocn_quick_order';
+			if ($this->db->query("SELECT 1 FROM ".DB_PREFIX."ocn_quick_order_hold WHERE store_id=$id AND order_id=$order LIMIT 1")->num_rows) throw new \DomainException();
 			$before = $calls->review($id,$order);
 			if (!hash_equals($before['snapshot'],$this->request->post['qo_snapshot'] ?? '')
 				|| (string)(int)$row['revision'] !== ($this->request->post['qo_revision'] ?? '')
@@ -812,6 +815,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->load->model('extension/ocn_quick_order/kit/settings_history');
 		$history = $this->model_extension_ocn_quick_order_kit_settings_history;
 		$before = $history->read(self::HISTORY_KIND, $id, self::HISTORY_SOURCE);
+		if (empty($settings['module_quick_order_status']) || empty($settings[Sales::KEY]['reserve'])) Commerce::drain($this->db,$id);
 		$this->model_setting_setting->editSetting('module_quick_order', $settings, $id);
 		$history->record(self::HISTORY_KIND, $id, $before, self::HISTORY_SOURCE);
 		// One flag for the whole shop, kept outside "module_quick_order" (OpenCart wipes that group on removal).

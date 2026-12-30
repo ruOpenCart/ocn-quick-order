@@ -1,0 +1,35 @@
+<?php
+use Opencart\System\Library\Extension\OcnQuickOrder\Commerce;
+$commerce = new Commerce($db,91);
+$lines = [['product_id'=>40,'quantity'=>10,'option'=>[['product_option_value_id'=>13]]]];
+$db->query('START TRANSACTION');
+$commerce->reserve(181,$lines);
+$db->query('COMMIT');
+verify($stock()===[0,0],'last units reserved for product and variant');
+$db->query('START TRANSACTION');
+try { $commerce->reserve(182,$lines); verify(false,'double reservation'); }
+catch (DomainException) { $db->query('ROLLBACK'); verify(true,'second reservation rejected'); }
+$db->query('UPDATE oc_ocn_quick_order_hold SET expires=UTC_TIMESTAMP()');
+$commerce->expire(17);
+$commerce->expire(17);
+verify($stock()===[10,10],'repeat expiration returns stock once');
+$commerce->reserve(181,$lines);
+Commerce::drain($db,91);
+Commerce::drain($db,91);
+verify($stock()===[10,10],'drain before rollback');
+$db->query("ALTER TABLE oc_product ADD date_available DATE DEFAULT '2001-01-01'");
+$db->query("ALTER TABLE oc_product_option_value ADD product_option_id INT DEFAULT 2");
+$db->query("CREATE TEMPORARY TABLE oc_product_option(product_option_id INT,product_id INT,required INT)");
+$db->query("CREATE TEMPORARY TABLE oc_product_to_store(product_id INT,store_id INT)");
+$db->query("INSERT INTO oc_product_to_store VALUES(40,91)");
+$db->query("UPDATE oc_customer SET email='qa@example.test'");
+$sent = 0;
+$deliver = function($id,$email) use (&$sent) { $sent++; return true; };
+$commerce->watch(7,40,'qa@example.test',true);
+$commerce->watch(7,40,'qa@example.test',false);
+$commerce->notify($deliver);
+verify(!$sent,'waitlist withdrawal');
+$commerce->watch(7,40,'qa@example.test',true);
+$commerce->notify($deliver);
+$commerce->notify($deliver);
+verify($sent===1,'one restock alert after two cron runs');

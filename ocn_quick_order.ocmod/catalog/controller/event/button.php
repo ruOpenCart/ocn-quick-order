@@ -65,6 +65,11 @@ class Button extends \Opencart\System\Engine\Controller {
 				$reason = $text[$key === 'unsupported' ? 'error_unsupported' : 'error_unavailable'];
 				$end = $match[0][1] + strlen($match[0][0]);
 				$note = '<p class="form-text" id="ocn-quick-order-note">' . htmlspecialchars($reason, ENT_QUOTES, 'UTF-8') . '</p>';
+				if ($key==='unavailable' && $this->customer->isLogged() && !empty($this->config->get('module_quick_order_sales')['waitlist'])) {
+					$csrf = $this->session->data['qo_wait'] ??= bin2hex(random_bytes(24));
+					$url = $this->url->link(self::ROUTE.'.waitlist',['language'=>$this->config->get('config_language')]);
+					$note .= '<div data-wait="'.$url.'" data-id="'.$id.'" data-csrf="'.$csrf.'"><button type="button" class="btn btn-primary" value="1">'.htmlspecialchars($text['qo_wait']).'</button> <button class="btn btn-link" type="button" value="0">'.htmlspecialchars($text['qo_stop']).'</button><p role="status"></p></div>';
+				}
 				$output = substr_replace($output, $note, $end, 0);
 			}
 			return;

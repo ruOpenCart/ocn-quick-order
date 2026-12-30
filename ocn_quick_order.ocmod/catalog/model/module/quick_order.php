@@ -1,5 +1,6 @@
 <?php
 namespace Opencart\Catalog\Model\Extension\OcnQuickOrder\Module;
+use Opencart\System\Library\Extension\OcnQuickOrder\Commerce;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Workflow;
 require_once dirname(__DIR__, 3) . '/system/library/workflow.php';
@@ -791,6 +792,9 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$this->db->query("INSERT INTO $table (request_key,store_id,product_id,information_id,ip_hash,phone_hash,date_added)
 					VALUES ('$key',$store,$id,$info,'$ip','$phone',NOW())");
 				$orderId = $this->createOrder($context, $quote, htmlspecialchars($name, ENT_COMPAT, 'UTF-8'), $telephone, $values);
+				if (!empty($context['settings']['module_quick_order_sales']['reserve'])) {
+					(new Commerce($this->db,$store))->reserve($orderId,$quote['lines'] ?? [$quote['line']]);
+				}
 				$this->db->query("UPDATE $table SET order_id=$orderId WHERE request_key='$key' AND store_id=$store");
 				if ($this->db->countAffected() !== 1) throw new RuntimeException('Quick order receipt unavailable');
 				if ($basket) {

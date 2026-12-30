@@ -291,3 +291,5 @@ verify(!$db->query("SELECT * FROM oc_ocn_quick_order_activity WHERE store_id=91"
 for ($i=0;$i<2;$i++) Sales::transfer($db,91,$team,$clock);
 verify($db->query("SELECT * FROM oc_ocn_quick_order_call WHERE order_id=181 AND manager_id=2 AND due_utc IS NULL AND revision=2")->num_rows===1 &&
 	$db->query("SELECT * FROM oc_ocn_quick_order_activity WHERE store_id=91 AND action='transfer'")->num_rows===1,'first response transfer once without a scheduled call');
+
+require __DIR__ . '/commerce.php';

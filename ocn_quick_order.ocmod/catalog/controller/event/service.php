@@ -1,5 +1,6 @@
 <?php
 namespace Opencart\Catalog\Controller\Extension\OcnQuickOrder\Event;
+use Opencart\System\Library\Extension\OcnQuickOrder\Commerce;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\{Service as Operations,Workflow};
 require_once dirname(__DIR__,3) . '/system/library/workflow.php';
@@ -27,6 +28,10 @@ class Service extends \Opencart\System\Engine\Controller {
 	public function completed(string &$route,array &$args,mixed &$output): void {
 		$dest = (int)($args[0] ?? 0);
 		$store = (int)$this->config->get('config_store_id');
+		if ($dest && $output && (int)($args[1] ?? 0)!==(int)$this->config->get('module_quick_order_order_status_id')
+			&& !empty($this->config->get('module_quick_order_sales')['reserve'])) {
+			(new Commerce($this->db,$store))->release($dest);
+		}
 		if (!$this->config->get('module_quick_order_status') || !$dest || !$output || empty($args[1]) || (int)$args[1]===(int)$this->config->get('config_void_status_id')) return;
 		try {
 			$sales = $this->config->get('module_quick_order_sales');

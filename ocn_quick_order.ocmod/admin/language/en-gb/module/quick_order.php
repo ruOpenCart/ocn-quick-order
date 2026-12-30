@@ -577,3 +577,6 @@ $_['desk_over_time'] = 'Response overdue in minutes';
 $_['desk_snapshot'] = 'At page load, all states';
 
 $_['service_delivery'] = 'Shipping and payment preferences';
+
+$_['service_reserve'] = 'Reserve stock for 30 minutes';
+$_['service_waitlist'] = 'Restock alerts for signed-in customers';

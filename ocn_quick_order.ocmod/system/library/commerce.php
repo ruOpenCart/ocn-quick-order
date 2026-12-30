@@ -1,0 +1,117 @@
+<?php
+namespace Opencart\System\Library\Extension\OcnQuickOrder;
+
+final class Commerce {
+	private string $t;
+	public function __construct(private object $db,private int $store) {
+		$this->t = DB_PREFIX.'ocn_quick_order';
+	}
+
+	public static function install(object $db): void {
+		$t = DB_PREFIX.'ocn_quick_order';
+		$db->query("CREATE TABLE IF NOT EXISTS {$t}_hold (
+			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,variant TINYINT NOT NULL,
+			item INT UNSIGNED NOT NULL,qty INT UNSIGNED NOT NULL,expires DATETIME NOT NULL,
+			PRIMARY KEY(store_id,order_id,variant,item),KEY expiry(store_id,expires)
+		) ENGINE=InnoDB");
+		$db->query("CREATE TABLE IF NOT EXISTS {$t}_wait (
+			store_id INT UNSIGNED NOT NULL,customer_id INT UNSIGNED NOT NULL,product_id INT UNSIGNED NOT NULL,
+			recipient CHAR(64) NOT NULL,created DATETIME NOT NULL,state VARCHAR(12) NOT NULL,
+			PRIMARY KEY(store_id,customer_id,product_id),KEY due(store_id,state,created)
+		) ENGINE=InnoDB");
+	}
+
+	// Part of the order transaction, in a fixed lock order across stores.
+	public function reserve(int $order,array $lines): void {
+		$items = [[],[]];
+		foreach ($lines as $line) {
+			$ids = [[$line['product_id'],$line['master_id'] ?? 0],array_column($line['option'],'product_option_value_id')];
+			foreach ($ids as $variant=>$list) foreach (array_filter($list) as $id) {
+				$id = (int)$id;
+				$items[$variant][$id] = ($items[$variant][$id] ?? 0)+(int)$line['quantity'];
+			}
+		}
+		foreach ($items as $variant=>$amounts) {
+			$table = $variant ? 'product_option_value' : 'product';
+			ksort($amounts,SORT_NUMERIC);
+			foreach ($amounts as $id=>$qty) {
+				$where = DB_PREFIX."$table WHERE {$table}_id=$id";
+				$row = $this->db->query("SELECT subtract FROM $where FOR UPDATE")->row;
+				if (!$row || $qty<1) throw new \DomainException('changed');
+				if (!$row['subtract']) continue;
+				$this->db->query('UPDATE '.DB_PREFIX."$table SET quantity=quantity-$qty WHERE {$table}_id=$id AND quantity>=$qty");
+				if (!$this->db->countAffected()) throw new \DomainException('quantity');
+				$this->db->query("INSERT INTO {$this->t}_hold VALUES($this->store,$order,$variant,$id,$qty,UTC_TIMESTAMP()+INTERVAL 30 MINUTE)");
+			}
+		}
+	}
+
+	public function release(int $order,bool $own=true): void {
+		$db = $this->db;
+		$where = "store_id=$this->store AND order_id=$order";
+		if ($own) $db->query('START TRANSACTION');
+		try {
+			foreach ($db->query("SELECT * FROM {$this->t}_hold WHERE $where ORDER BY variant,item FOR UPDATE")->rows as $row) {
+				$table = $row['variant'] ? 'product_option_value' : 'product';
+				$db->query('UPDATE '.DB_PREFIX."$table SET quantity=quantity+{$row['qty']} WHERE {$table}_id={$row['item']}");
+				if (!$db->countAffected()) throw new \RuntimeException('Missing reserved item');
+			}
+			$db->query("DELETE FROM {$this->t}_hold WHERE $where");
+			if ($own) $db->query('COMMIT');
+		} catch (\Throwable $e) {
+			if ($own) $db->query('ROLLBACK');
+			throw $e;
+		}
+	}
+
+	public static function drain(object $db,?int $store=null): void {
+		$t = DB_PREFIX.'ocn_quick_order_hold';
+		if (!$db->query("SHOW TABLES LIKE '$t'")->num_rows) return;
+		$where = $store===null ? '' : " WHERE store_id=$store";
+		foreach ($db->query("SELECT DISTINCT store_id,order_id FROM $t$where")->rows as $row) {
+			(new self($db,(int)$row['store_id']))->release((int)$row['order_id']);
+		}
+	}
+
+	public function expire(int $status): void {
+		$o = DB_PREFIX.'order';
+		foreach ($this->db->query("SELECT DISTINCT h.order_id FROM {$this->t}_hold h LEFT JOIN `$o` o USING(store_id,order_id)
+			WHERE h.store_id=$this->store AND (h.expires<=UTC_TIMESTAMP() OR o.order_id IS NULL OR o.order_status_id<>$status) LIMIT 100")->rows as $row) {
+			$this->release((int)$row['order_id']);
+		}
+	}
+
+	public function watch(int $customer,int $product,string $email,bool $allow): void {
+		$t = $this->t.'_wait';
+		if (!$customer || !$product) throw new \DomainException();
+		if (!$allow) {
+			$this->db->query("DELETE FROM $t WHERE store_id=$this->store AND customer_id=$customer AND product_id=$product");
+			return;
+		}
+		if (!filter_var($email,FILTER_VALIDATE_EMAIL)) throw new \DomainException();
+		$hash = hash('sha256',$email);
+		$this->db->query("INSERT INTO $t VALUES($this->store,$customer,$product,'$hash',UTC_TIMESTAMP(),'waiting')
+			ON DUPLICATE KEY UPDATE recipient='$hash',created=UTC_TIMESTAMP(),state='waiting'");
+	}
+
+	public function notify(callable $send): void {
+		$p = DB_PREFIX;
+		$t = $this->t.'_wait';
+		$this->db->query("DELETE FROM $t WHERE store_id=$this->store AND created<=UTC_TIMESTAMP()-INTERVAL 30 DAY");
+		$from = "$t w JOIN {$p}customer c USING(customer_id) JOIN {$p}product p USING(product_id)
+			JOIN {$p}product_to_store s ON s.product_id=p.product_id AND s.store_id=w.store_id";
+		$ready = "w.store_id=$this->store AND w.state='waiting' AND c.status=1 AND w.recipient=SHA2(c.email,256)
+			AND p.status=1 AND p.date_available<=NOW() AND p.quantity>=GREATEST(p.minimum,1)
+			AND NOT EXISTS(SELECT 1 FROM {$p}product_option a WHERE a.product_id=p.product_id AND a.required=1
+			AND EXISTS(SELECT 1 FROM {$p}product_option_value v WHERE v.product_option_id=a.product_option_id)
+			AND NOT EXISTS(SELECT 1 FROM {$p}product_option_value v WHERE v.product_option_id=a.product_option_id AND (v.subtract=0 OR v.quantity>=GREATEST(p.minimum,1))))";
+		foreach ($this->db->query("SELECT w.customer_id,w.product_id,c.email FROM $from WHERE $ready LIMIT 50")->rows as $row) {
+			$id = (int)$row['product_id'];
+			$key = "w.customer_id={$row['customer_id']} AND w.product_id=$id";
+			$this->db->query("UPDATE $from SET w.state='claimed' WHERE $ready AND $key AND c.email='".$this->db->escape($row['email'])."'");
+			if (!$this->db->countAffected()) continue;
+			$state = $send($id,$row['email']) ? 'sent' : 'failed';
+			$this->db->query("UPDATE $t w SET state='$state' WHERE w.store_id=$this->store AND $key AND state='claimed'");
+		}
+	}
+}

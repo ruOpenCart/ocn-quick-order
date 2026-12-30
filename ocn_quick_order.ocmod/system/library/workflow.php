@@ -1,6 +1,7 @@
 <?php
 namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
+require_once __DIR__ . '/commerce.php';
 require_once __DIR__ . '/sales.php';
 require_once __DIR__ . '/service.php';
 require_once __DIR__ . '/outreach.php';
@@ -84,6 +85,7 @@ final class Workflow {
 	public static function install(object $db): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
 		Outreach::install($db);
+		Commerce::install($db);
 		$db->query("CREATE TABLE IF NOT EXISTS {$t}_edit (
 			activity_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,
 			previous MEDIUMTEXT NOT NULL, updated MEDIUMTEXT NOT NULL, KEY by_order(store_id,order_id)

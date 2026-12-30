@@ -1,5 +1,6 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
+use Opencart\System\Library\Extension\OcnQuickOrder\Commerce;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow, Sales};
 
@@ -208,6 +209,7 @@ class Desk extends \Opencart\System\Engine\Model {
 					$this->db->query("INSERT INTO {$t}_call SET store_id=$store,order_id=$order,manager_id=$id,outcome='$status',due_utc=$due,note='',revision=1");
 				}
 				if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
+				if ($action==='declined') (new Commerce($this->db,$store))->release($order,false);
 				Workflow::record($this->db,$store,$order,$actor,$action);
 				if (!$flag && $action !== 'owner') Sales::apply($this->db,$store,$order,$sales,$action,new \DateTimeImmutable('now',new \DateTimeZone($sales['zone'] ?? 'UTC')));
 				if (!$flag && $action !== 'owner') $this->db->query("UPDATE {$t}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");

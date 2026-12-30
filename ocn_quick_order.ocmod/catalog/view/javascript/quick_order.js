@@ -607,3 +607,19 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch)
   else watch()
 })()
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-wait] button')
+  if (!button || button.disabled) return
+  const box = button.closest('[data-wait]')
+  const {wait, id, csrf} = box.dataset
+  button.disabled = true
+  try {
+    const response = await fetch(wait, {method:'POST', mode:'same-origin', redirect:'error',
+      body:new URLSearchParams({csrf, product_id:id, allow:button.value})})
+    const result = await response.json()
+    box.querySelector('p').textContent = result.success || result.error
+  } catch {
+    box.querySelector('p').textContent = '⚠'
+  } finally { button.disabled = false }
+})

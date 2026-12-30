@@ -99,3 +99,7 @@ $_['qo_postcode'] = 'Postcode';
 $_['qo_shipping'] = 'Delivery or pickup point';
 $_['qo_payment'] = 'Payment method';
 $_['qo_hint'] = 'Choose available methods. Payment is separate. If no options appear, uncheck to arrange delivery with a manager.';
+
+$_['qo_wait'] = 'I agree to one restock email within 30 days';
+$_['qo_stop'] = 'Cancel restock alert';
+$_['qo_ok'] = 'Alert settings saved';

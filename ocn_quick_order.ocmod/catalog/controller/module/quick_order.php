@@ -1,5 +1,6 @@
 <?php
 namespace Opencart\Catalog\Controller\Extension\OcnQuickOrder\Module;
+use Opencart\System\Library\Extension\OcnQuickOrder\Commerce;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\Visibility;
 use DomainException;
@@ -127,6 +128,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 							$row = Service::pending($this->db,$store,$order,(int)$settings['module_quick_order_order_status_id']);
 							if ($row['customer_id'] && (int)$row['customer_id']!==(int)$this->customer->getId()) throw new DomainException();
 						}
+						if ($purpose==='checkout') (new Commerce($this->db,$store))->release($order,false);
 						$this->model_extension_ocn_quick_order_module_quick_order->restoreCart($order);
 						if ($purpose==='checkout') {
 							$attempt = Service::begin($this->db,$store,$order);
@@ -207,6 +209,26 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$json = ['error' => $this->language->get('error_' . $key)];
 		}
 		$this->respond($json);
+	}
+
+	public function waitlist(): void {
+		$this->load->language(self::ROUTE);
+		$post = $this->request->post;
+		$id = (int)($post['product_id'] ?? 0);
+		$store = (int)$this->config->get('config_store_id');
+		try {
+			if (!$this->customer->isLogged() || !$this->config->get('module_quick_order_status')
+				|| empty($this->config->get('module_quick_order_sales')['waitlist']) || empty($this->session->data['qo_wait'])
+				|| !hash_equals($this->session->data['qo_wait'],$post['csrf'] ?? '') || !in_array($post['allow'] ?? '',['0','1'],true)) throw new DomainException();
+			$this->load->model(self::ROUTE);
+			$this->load->model('catalog/product');
+			$product = $this->model_catalog_product->getProduct($id);
+			if ($post['allow']==='1' && (!$product || $product['quantity']>=max(1,$product['minimum']))) throw new DomainException();
+			(new Commerce($this->db,$store))->watch((int)$this->customer->getId(),$id,$this->customer->getEmail(),$post['allow']==='1');
+			$this->respond(['success'=>$this->language->get('qo_ok')]);
+		} catch (Throwable) {
+			$this->respond(['error'=>$this->language->get('error_warning')]);
+		}
 	}
 
 	public function quote(): void {

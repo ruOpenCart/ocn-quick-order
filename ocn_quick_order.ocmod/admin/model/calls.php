@@ -1,5 +1,6 @@
 <?php
 namespace Opencart\Admin\Model\Extension\OcnQuickOrder;
+use Opencart\System\Library\Extension\OcnQuickOrder\Commerce;
 
 use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow, Sales};
 require_once dirname(__DIR__, 2) . '/system/library/workflow.php';
@@ -128,6 +129,7 @@ class Calls extends \Opencart\System\Engine\Model {
 					}
 					if ($this->db->countAffected() !== 1) throw new \InvalidArgumentException();
 					$this->db->query("UPDATE {$marks}_flow SET first_action=UTC_TIMESTAMP() WHERE $key AND first_action IS NULL");
+					if ($outcome==='declined') (new Commerce($this->db,$store))->release($order,false);
 					Workflow::record($this->db,$store,$order,$actor,$outcome);
 					if ($outcome === 'declined' && !empty($sales['report']) && in_array($post['reason'] ?? '',Sales::REASONS,true)) {
 						Workflow::record($this->db,$store,$order,$actor,$post['reason']);
