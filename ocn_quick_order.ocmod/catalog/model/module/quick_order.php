@@ -60,7 +60,11 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		$this->load->model('localisation/order_status');
 		$this->load->model('catalog/information');
 		$policy = $this->model_catalog_information->getInformation($info);
-		if (empty($policy['title']) || trim($policy['description'] ?? '') === ''
+		// Information articles store escaped HTML. A placeholder such as <p><br></p> is not consent text.
+		$title = html_entity_decode($policy['title'] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		$body = html_entity_decode(strip_tags(html_entity_decode($policy['description'] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8')), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		if (preg_match('/[^\s\p{Z}\p{C}]/u', $title) !== 1
+			|| preg_match('/[^\s\p{Z}\p{C}]/u', $body) !== 1
 			|| !$this->model_localisation_order_status->getOrderStatus($status)) throw new DomainException('checkout');
 
 		$code = (string)$this->config->get('config_language');
