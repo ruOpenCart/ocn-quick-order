@@ -8,6 +8,18 @@
     </div>
     <div class="alert alert-danger" role="alert" hidden></div>
     {% if readonly %}<div role="status">{{ desk_read_only }}</div>{% endif %}
+    {% if titles %}
+      <details class="card p-3 mb-3">
+        <summary>{{ service_economy }} · {{ money|e }}</summary>
+        <p>{{ desk_finance_note }}</p>
+        {% if download %}<a class="btn btn-outline-primary mb-2" href="{{ download }}">{{ desk_download }}</a>{% endif %}
+        <div class="table-responsive" tabindex="0" role="region" aria-label="{{ service_economy|e }}">
+          <table class="table"><thead><tr>{% for title in titles %}<th scope="col">{{ title }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for row in economics %}<tr>{% for key,title in titles %}<td>{{ row[key] is null ? '—' : row[key]|e }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+          </table>
+        </div>
+      </details>
+    {% endif %}
     {% if responseStats %}
       <div class="alert alert-info">
         {{ desk_snapshot }} · {{ desk_unanswered }} <strong>{{ responseStats.waiting }}</strong>

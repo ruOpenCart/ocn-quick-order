@@ -145,6 +145,68 @@ class Desk extends \Opencart\System\Engine\Model {
 		return compact('responseStats','comparison','priority','manager','state','page','pages','rows','stats','trend','jobs','total','reasons','health');
 	}
 
+	public const COLUMNS = ['source_name','sales_count','again_count','returns','income','costs','ads','margin','roas'];
+
+	public function economics(int $store,array $sales,array $completed): array {
+		if (empty($sales['economy'])) throw new \DomainException();
+		$p = DB_PREFIX;
+		$t = $p.'ocn_quick_order';
+		$paid = implode(',',array_filter(array_map('intval',$completed))) ?: '-1';
+		$costs = Sales::amounts($sales['costs'],true);
+		$ads = Sales::amounts($sales['ads'],false);
+		$unit = 'NULL';
+		if ($costs) {
+			$unit = 'CASE product_id';
+			foreach ($costs as $id=>$value) $unit .= " WHEN $id THEN $value";
+			$unit .= ' END';
+		}
+		// OpenCart stores totals in the base currency. Only display amounts use currency_value.
+		$sql = "WITH purchases AS (
+			SELECT o.order_id,o.customer_id,o.total,o.date_added,
+			COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(f.utm),f.utm,'{}'),'$.source')),''),'*') AS channel,
+			EXISTS(SELECT 1 FROM `{$p}return` r WHERE r.order_id=o.order_id) AS returned
+			FROM {$t}_flow f LEFT JOIN {$t}_handoff h USING(store_id,order_id)
+			JOIN `{$p}order` o ON o.store_id=f.store_id AND o.order_id=COALESCE(h.checkout_id,f.order_id)
+			WHERE f.store_id=$store AND o.order_status_id IN ($paid)
+			AND NOT EXISTS(SELECT 1 FROM {$t}_handoff d WHERE d.store_id=f.store_id AND d.checkout_id=f.order_id)
+		), ranked AS (
+			SELECT *,ROW_NUMBER() OVER(PARTITION BY customer_id,returned ORDER BY date_added,order_id) AS seq FROM purchases
+		), amounts AS (
+			SELECT op.order_id,IF(COUNT($unit)=COUNT(*),SUM(quantity*($unit)),NULL) AS cost
+			FROM {$p}order_product op JOIN purchases USING(order_id) GROUP BY op.order_id
+		)
+		SELECT BINARY channel AS source_name,SUM(returned=0) AS sales_count,SUM(returned=0 AND customer_id>0 AND seq>1) AS again_count,
+			SUM(returned) AS returns,SUM(IF(returned,0,total)) AS income,
+			IF(SUM(returned=0 AND cost IS NULL)>0,NULL,SUM(IF(returned,0,cost))) AS costs
+		FROM ranked LEFT JOIN amounts USING(order_id) GROUP BY BINARY channel ORDER BY income DESC";
+		$rows = $this->db->query($sql)->rows;
+		foreach (array_diff_key($ads,array_flip(array_column($rows,'source_name'))) as $key=>$value) {
+			$rows[] = ['source_name'=>(string)$key,'sales_count'=>0,'again_count'=>0,'returns'=>0,'income'=>0,'costs'=>0];
+		}
+		foreach ($rows as &$row) {
+			$spend = $ads[$row['source_name']] ?? null;
+			$row['ads'] = $spend;
+			$row['margin'] = $spend===null || $row['costs']===null ? null : round($row['income']-$row['costs']-$spend,4);
+			$row['roas'] = (float)$spend>0 ? round(100*$row['income']/$spend,2) : null;
+			foreach (['income','costs','ads','margin'] as $field) if ($row[$field]!==null) $row[$field] = number_format((float)$row[$field],4,'.','');
+		}
+		return $rows;
+	}
+
+	public function csv(array $rows,array $titles): string {
+		$fp = fopen('php://temp','w+');
+		fputcsv($fp,$titles,';', '"','');
+		foreach ($rows as $row) {
+			$source = $row['source_name'];
+			if (preg_match('/^[\s\pZ]*[=+\-@\t\r\n]/u',$source)) $row['source_name'] = "'".$source;
+			fputcsv($fp,array_map(fn($key)=>$row[$key] ?? '',self::COLUMNS),';','"','');
+		}
+		rewind($fp);
+		$content = stream_get_contents($fp);
+		fclose($fp);
+		return "\xEF\xBB\xBF".$content;
+	}
+
 	public function change(int $store, array $post, int $actor = 0, int $repeat = 0, array $sales = []): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
 		if (isset($post['sync'])) {

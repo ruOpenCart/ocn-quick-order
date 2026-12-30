@@ -233,10 +233,17 @@
             <fieldset class="quick_order-extra">
               <legend>{{ sales_title }}</legend>
               <div class="row g-2">
-                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute','delivery','reserve','waitlist','client','branches'] %}
+                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute','delivery','reserve','waitlist','client','branches','economy'] %}
                   <div class="col-md-6"><label class="form-check form-switch"><input class="form-check-input" data-flow type="checkbox" name="{{ prefix }}[{{ feature }}]" {% if sales[feature] %}checked{% endif %}/> {{ _context['sales_' ~ feature]|default(_context['service_' ~ feature]) }}</label></div>
                 {% endfor %}
               </div>
+              <details>
+                <summary>{{ service_economy }}</summary>
+                <p>{{ service_finance_help }}</p>
+                {% for column in ['costs','ads'] %}
+                  <label class="d-block">{{ _context['service_' ~ column] }}<textarea rows="4" class="form-control" data-flow name="{{ prefix }}[{{ column }}]">{{ sales[column]|e }}</textarea></label>
+                {% endfor %}
+              </details>
               <details data-tree>
                 <summary>{{ service_branches }}</summary>
                 <p>{{ service_branch_help }}</p>

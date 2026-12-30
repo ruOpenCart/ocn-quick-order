@@ -51,3 +51,15 @@ verify(\Opencart\System\Library\Extension\OcnQuickOrder\Sales::trace($graph,'cre
 verify(\Opencart\System\Library\Extension\OcnQuickOrder\Sales::trace($graph,'created',99)['action']==='urgent' && \Opencart\System\Library\Extension\OcnQuickOrder\Sales::trace($graph,'done',100)['action']==='stop','alternate path and stop on closure');
 $nodes[2]['yes']='1';
 try { \Opencart\System\Library\Extension\OcnQuickOrder\Sales::tree($nodes); verify(false,'cycle'); } catch (InvalidArgumentException) { verify(true,'reject automation cycle'); }
+
+$db->query("CREATE TEMPORARY TABLE `oc_return` (order_id INT)");
+$db->query("INSERT INTO oc_return VALUES(184)");
+$db->query("UPDATE oc_order SET order_status_id=5,total=10.5 WHERE order_id IN (181,183)");
+$db->query("INSERT INTO oc_order_product(order_id,order_product_id,name,quantity,product_id) VALUES(181,20,'Item',1,40),(183,21,'Item',2,40)");
+$plan = ['economy'=>1,'costs'=>'40=2.125','ads'=>'*=3'];
+$report = $desk->economics(91,$plan,[5]);
+verify(count($report)===1 && $report[0]['income']==='21.0000' && $report[0]['margin']==='11.6250' &&
+	(int)$report[0]['returns']===1 && (int)$report[0]['again_count']===1 && $report[0]['roas']==700,'base currency, repeat, returns, linked destination and ROAS');
+verify($desk->economics(91,['costs'=>'']+$plan,[5])[0]['margin']===null,'missing costs do not mean zero');
+$report[0]['source_name']='=1+1';
+verify(str_contains($desk->csv($report,['source']),"'=1+1"),'CSV escapes spreadsheet formulas');

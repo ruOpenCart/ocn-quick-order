@@ -3,7 +3,7 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 final class Sales {
 	public const KEY = 'module_quick_order_sales';
-	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute','delivery','reserve','waitlist','client','branches'];
+	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute','delivery','reserve','waitlist','client','branches','economy'];
 	public const REASONS = ['price','delivery','changed','other'];
 	public const CONDITIONS = ['total','product','category','time','outcome'];
 	public const EVENTS = ['created','open','later','missed','done','declined'];
@@ -67,6 +67,10 @@ final class Sales {
 			$data['delays'][] = $delay;
 		}
 		if ($data['chains'] && (!$data['automation'] || !$data['templates'])) throw new \InvalidArgumentException();
+		foreach (['costs','ads'] as $field) {
+			$data[$field] = trim($raw[$field] ?? '');
+			self::amounts($data[$field],$field==='costs');
+		}
 		$data['tree'] = self::tree($raw['tree'] ?? []);
 		if ($data['branches']) {
 			if (!$data['automation'] || !$data['tree']) throw new \InvalidArgumentException();
@@ -76,6 +80,19 @@ final class Sales {
 			}
 		}
 		return $data;
+	}
+
+	public static function amounts(string $text,bool $product): array {
+		$values = [];
+		foreach (preg_split('/\R/u',$text,-1,PREG_SPLIT_NO_EMPTY) as $line) {
+			$parts = array_map('trim',explode('=',$line));
+			if (count($parts)!==2 || count($values)>=500) throw new \InvalidArgumentException();
+			[$key,$value] = $parts;
+			if (!preg_match($product ? '/^[1-9]\d{0,9}$/D' : '/^(?:\*|[\pL\pN _.-]{1,80})$/uD',$key)
+				|| isset($values[$key]) || !preg_match('/^\d{1,9}(?:\.\d{1,4})?$/D',$value)) throw new \InvalidArgumentException();
+			$values[$key] = $value;
+		}
+		return $values;
 	}
 
 	public static function tree(mixed $input): array {

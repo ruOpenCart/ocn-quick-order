@@ -310,6 +310,22 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
 			$sales['checkout'] = $sales['checkout'] || $sales['payment'];
 			$data['sales'] = $sales;
+			if ($sales['economy'] && $this->user->hasPermission('access','report/report')) {
+				$desk = $this->model_extension_ocn_quick_order_desk;
+				$data['economics'] = $desk->economics($id,$sales,$completed);
+				$data['money'] = $settings['config_currency'] ?? $this->config->get('config_currency');
+				$columns = \Opencart\Admin\Model\Extension\OcnQuickOrder\Desk::COLUMNS;
+				foreach ($columns as $name) $data['titles'][$name] = $this->language->get('desk_'.$name);
+				if ($this->user->hasPermission('modify','report/report')) {
+					$data['download'] = $url($base.'&export=csv');
+					if (($this->request->get['export'] ?? '')==='csv') {
+						$this->response->addHeader('Content-Type: text/csv; charset=utf-8');
+						$this->response->addHeader('Content-Disposition: attachment; filename="quick-order-'.$id.'.csv"');
+						$this->response->setOutput($desk->csv($data['economics'],array_values($data['titles'])));
+						return;
+					}
+				}
+			}
 			$data['readonly'] = !$this->user->hasPermission('modify',self::ROUTE);
 			$data['no_mail'] = $data['readonly'] || !$this->user->hasPermission('modify','marketing/contact') || !$this->user->hasPermission('modify','sale/order');
 			$data['can_edit_order'] = !$data['readonly'] && ($sales['editor'] || $sales['inline']) && $this->user->hasPermission('modify','sale/order');

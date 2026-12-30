@@ -604,3 +604,21 @@ $_['service_step_mail'] = 'Email';
 $_['service_pause_min'] = 'Email delay in minutes';
 $_['service_simulate'] = 'Simulate without saving';
 $_['service_bad_path'] = 'Check conditions and transitions';
+
+$_['service_economy'] = 'Sales economics by source';
+
+$_['service_costs'] = 'Cost · product ID = unit cost';
+$_['service_ads'] = 'Lifetime advertising · source = spend';
+$_['service_finance_help'] = 'Use store currency, one entry per line, e.g. 40=12.50. Use * for unattributed sales. Changes recalculate all history.';
+
+$_['desk_source_name'] = 'Source';
+$_['desk_sales_count'] = 'Sales';
+$_['desk_again_count'] = 'Repeat';
+$_['desk_returns'] = 'Returns';
+$_['desk_income'] = 'Revenue';
+$_['desk_costs'] = 'Cost';
+$_['desk_ads'] = 'Ad spend';
+$_['desk_margin'] = 'After costs';
+$_['desk_roas'] = 'ROAS, %';
+$_['desk_download'] = 'Download CSV';
+$_['desk_finance_note'] = 'All completed orders over the full period in store currency. Orders with return requests are excluded in full. A dash indicates missing data, an asterisk indicates unknown source.';
