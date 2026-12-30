@@ -563,3 +563,15 @@ $_['service_retention_help'] = 'Two hours after checkout starts, an open request
 $_['desk_chain'] = 'Email sequence';
 
 $_['service_initial'] = 'Initial manager email';
+
+$_['service_response'] = 'Track first response';
+$_['service_redistribute'] = 'Reassign overdue requests';
+$_['service_response_minutes'] = 'First response deadline, minutes';
+$_['service_response_help'] = 'The clock runs continuously from creation until the first handling action. Assignment and priority changes do not stop it. For reassignment enable tracking and automatic assignment, select at least two managers and configure cron. A request can transfer once for either a missed response or a missed call.';
+
+$_['desk_unanswered'] = 'Awaiting first response';
+$_['desk_expired'] = 'Response overdue';
+$_['desk_no_owner'] = 'Of these, unassigned';
+$_['desk_left_time'] = 'Response due in minutes';
+$_['desk_over_time'] = 'Response overdue in minutes';
+$_['desk_snapshot'] = 'At page load, all states';

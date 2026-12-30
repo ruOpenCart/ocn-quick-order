@@ -260,3 +260,34 @@ try { $calls->verifyItems(51,[['product_id'=>'40','quantity'=>'1']]); verify(fal
 catch (\DomainException) { verify(true,'editor rejects silently skipped units'); }
 
 require __DIR__ . '/outreach.php';
+
+// First response is independent of the next scheduled call.
+foreach ([['response_minutes'=>0],['response_minutes'=>10081],['redistribute'=>1]] as $bad) {
+	try { Sales::settings($bad); verify(false,'invalid response settings'); }
+	catch (InvalidArgumentException) { verify(true,'invalid response settings rejected'); }
+}
+$sla = Sales::settings(['response'=>1,'redistribute'=>1]) + ['callback'=>17];
+$clock = new DateTimeImmutable('now',new DateTimeZone('UTC'));
+$team = ['assign'=>1,'pool'=>[1,2],'callback'=>17,'sales'=>$sla];
+foreach (range(181,188) as $id) {
+	$db->query("INSERT INTO oc_order SET order_id=$id,store_id=91,order_status_id=17");
+	$db->query("INSERT INTO oc_ocn_quick_order_flow SET store_id=91,order_id=$id,created=UTC_TIMESTAMP()-INTERVAL 30 MINUTE");
+	$db->query("INSERT INTO oc_ocn_quick_order_call SET store_id=91,order_id=$id,manager_id=1,outcome='open',note='',revision=1");
+}
+$db->query("UPDATE oc_ocn_quick_order_flow SET created=UTC_TIMESTAMP() WHERE order_id=182");
+$db->query("UPDATE oc_ocn_quick_order_flow SET first_action=UTC_TIMESTAMP() WHERE order_id=183");
+$db->query("UPDATE oc_order SET order_status_id=5 WHERE order_id=184");
+$db->query("UPDATE oc_order SET invoice_no=1 WHERE order_id=185");
+$db->query("UPDATE oc_ocn_quick_order_call SET outcome='declined' WHERE order_id=186");
+$db->query("INSERT INTO oc_ocn_quick_order_handoff SET store_id=91,order_id=187,checkout_id=184,created=UTC_TIMESTAMP()");
+$db->query("DELETE FROM oc_ocn_quick_order_call WHERE order_id=188");
+$zone91 = new DateTimeZone('Asia/Tokyo');
+$view = $desk->listing(91,['state'=>'expired'],[5],$zone91,$sla);
+verify($view['total']===2 && array_map('intval',$view['responseStats'])===['waiting'=>3,'expired'=>2,'unassigned'=>1],'response excludes handled, invoiced, linked and closed orders');
+verify($desk->listing(91,['manager'=>'1','state'=>'unanswered'],[5],$zone91,$sla)['total']===2,'response manager filter');
+verify(!$desk->listing(91,[],[5],$zone91)['responseStats'],'response off by default');
+Sales::transfer($db,91,['pool'=>[1]]+$team,$clock);
+verify(!$db->query("SELECT * FROM oc_ocn_quick_order_activity WHERE store_id=91")->num_rows,'no transfer to same owner');
+for ($i=0;$i<2;$i++) Sales::transfer($db,91,$team,$clock);
+verify($db->query("SELECT * FROM oc_ocn_quick_order_call WHERE order_id=181 AND manager_id=2 AND due_utc IS NULL AND revision=2")->num_rows===1 &&
+	$db->query("SELECT * FROM oc_ocn_quick_order_activity WHERE store_id=91 AND action='transfer'")->num_rows===1,'first response transfer once without a scheduled call');

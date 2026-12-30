@@ -7,6 +7,13 @@
       <a href="{{ back }}" class="btn btn-light">{{ heading_title }}</a>
     </div>
     <div class="alert alert-danger" role="alert" hidden></div>
+    {% if responseStats %}
+      <div class="alert alert-info">
+        {{ desk_snapshot }} · {{ desk_unanswered }} <strong>{{ responseStats.waiting }}</strong>
+        · {{ desk_no_owner }} <strong>{{ responseStats.unassigned }}</strong>
+        · {{ desk_expired }} <strong>{{ responseStats.expired }}</strong>
+      </div>
+    {% endif %}
     <form method="get" action="index.php" class="card p-3 mb-3">
       <input type="hidden" name="route" value="{{ route|e }}"/><input type="hidden" name="user_token" value="{{ token|e }}"/>
       <div class="row g-2 align-items-end">
@@ -20,7 +27,7 @@
         </select></label>
         <label class="col-md-3">{{ desk_state }}<select name="state" class="form-select">
           <option value="">{{ desk_all }}</option>
-          {% for key in ['new','late','next','done'] %}<option value="{{ key }}"{% if state == key %} selected{% endif %}>{{ _context['desk_' ~ key] }}</option>{% endfor %}
+          {% for key in (responseStats ? ['new','unanswered','expired','late','next','done'] : ['new','late','next','done']) %}<option value="{{ key }}"{% if state == key %} selected{% endif %}>{{ _context['desk_' ~ key] }}</option>{% endfor %}
         </select></label>
         <label class="col-md-2">{{ desk_priority }}<select name="priority" class="form-select">
           <option value="">{{ desk_all }}</option>
@@ -54,6 +61,7 @@
                 <strong>{{ row.amount }} {{ row.currency_code|e }}</strong>
               </div>
               <span class="my-1">{{ pool[row.manager_id]|default(text_call_unassigned)|e }}</span>
+              {% if row.minutes is defined %}<small class="d-block{% if row.expired %} text-danger{% endif %}">{{ row.expired ? desk_over_time : desk_left_time }} · {{ row.minutes }}</small>{% endif %}
               {% if row.due %}<small class="mb-1{% if row.late %} text-danger{% endif %}">{{ row.due }}</small>{% endif %}
               <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-flag="{{ row.priority == 'urgent' ? 'normal' : 'urgent' }}" aria-pressed="{{ row.priority == 'urgent' ? 'true' : 'false' }}">★ {{ _context['desk_' ~ row.priority] }}</button>
               <select class="form-select form-select-sm mb-2" data-move aria-label="{{ desk_move }} #{{ row.order_id }}">
@@ -85,7 +93,7 @@
               <td>{{ row.amount }} {{ row.currency_code|e }}</td>
               <td>{{ pool[row.manager_id]|default(text_call_unassigned)|e }}</td>
               <td>{{ _context['text_call_' ~ row.outcome]|default(desk_new) }}</td>
-              <td>{% if row.late %}{{ text_call_late }} · {% endif %}{{ row.due|default('—') }}</td>
+              <td>{% if row.late %}{{ text_call_late }} · {% endif %}{{ row.due|default('—') }}{% if row.minutes is defined %}<small class="d-block{% if row.expired %} text-danger{% endif %}">{{ row.expired ? desk_over_time : desk_left_time }} · {{ row.minutes }}</small>{% endif %}</td>
               <td><button class="btn btn-outline-primary btn-sm" data-edit="{{ row.order_id }}" type="button">{{ text_call_edit }}</button>
                 {% if sales.outbound %}<button type="button" class="btn btn-outline-secondary btn-sm" data-sync="{{ row.order_id }}" data-warning="{{ service_sync_confirm|e }}">{{ service_crm_sync }}</button>{% endif %}</td>
             </tr>

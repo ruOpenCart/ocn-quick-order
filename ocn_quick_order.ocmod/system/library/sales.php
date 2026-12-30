@@ -3,7 +3,7 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 final class Sales {
 	public const KEY = 'module_quick_order_sales';
-	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention'];
+	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute'];
 	public const REASONS = ['price','delivery','changed','other'];
 	public const CONDITIONS = ['total','product','category','time','outcome'];
 	public const EVENTS = ['created','open','later','missed','done','declined'];
@@ -16,6 +16,8 @@ final class Sales {
 			if (!in_array($value,[0,1,'0','1'],true)) throw new \InvalidArgumentException();
 			$data[$key] = (int)$value;
 		}
+		$data['response_minutes'] = self::number($raw['response_minutes'] ?? 30,10080);
+		if (!$data['response_minutes'] || ($data['redistribute'] && !$data['response'])) throw new \InvalidArgumentException();
 		$data['late'] = self::number($raw['late'] ?? 0,10080);
 		foreach (['follow'=>30,'escalate'=>120,'supervisor'=>0] as $key=>$default) {
 			$data[$key] = self::number($raw[$key] ?? $default,$key === 'supervisor' ? 999999999 : 10080);
@@ -136,19 +138,39 @@ final class Sales {
 		}
 	}
 
+	/** Desk and cron use the same order, call, flow and handoff aliases. */
+	public static function awaiting(int $status): string {
+		if ($status <= 0) return '0';
+		return "o.order_status_id=$status AND o.invoice_no=0 AND link.order_id IS NULL
+			AND f.created IS NOT NULL AND f.first_action IS NULL
+			AND (c.outcome IS NULL OR c.outcome NOT IN ('done','declined'))";
+	}
+
 	public static function transfer(object $db,int $store,array $flow,\DateTimeImmutable $now): void {
 		$s = $flow['sales'];
 		$late = $s['late'];
-		if (!$s['shifts'] || !$late || !$flow['assign']) return;
-		$pool = array_intersect($flow['pool'],array_keys(Workflow::managers($db)));
-		if (!self::available($s,$pool,$now)) return;
+		if (!$flow['assign']) return;
+		$rules = [];
+		if ($s['shifts'] && $late) $rules[] = "c.due_utc<=UTC_TIMESTAMP()-INTERVAL $late MINUTE";
+		$join = '';
 		$t = DB_PREFIX . 'ocn_quick_order';
+		if (!empty($s['redistribute']) && !empty($s['response']) && !empty($flow['callback'])) {
+			$minutes = (int)$s['response_minutes'];
+			$join = " LEFT JOIN {$t}_flow f USING(store_id,order_id) LEFT JOIN {$t}_handoff link USING(store_id,order_id)";
+			$rules[] = self::awaiting((int)$flow['callback']) . " AND f.created<=UTC_TIMESTAMP()-INTERVAL $minutes MINUTE";
+		}
+		if (!$rules) return;
+		$condition = implode(' OR ', $rules);
+		$pool = array_intersect($flow['pool'],array_keys(Workflow::managers($db)));
+		if (!$pool) return;
 		$o = DB_PREFIX . 'order';
 		$on = self::available($s,$pool,$now);
+		if (!$on) return;
 		$skip = count($on) === 1 ? " AND c.manager_id<>$on[0]" : '';
-		$rows = $db->query("SELECT c.order_id,c.manager_id,c.revision FROM {$t}_call c JOIN `$o` o USING(store_id,order_id)
-			WHERE c.store_id=$store $skip AND c.due_utc<=UTC_TIMESTAMP()-INTERVAL $late MINUTE AND c.outcome NOT IN ('done','declined')
-			AND NOT EXISTS(SELECT 1 FROM {$t}_activity h WHERE h.store_id=c.store_id AND h.order_id=c.order_id AND h.action='transfer')
+		$tables = "{$t}_call c JOIN `$o` o USING(store_id,order_id) $join";
+		$where = "c.store_id=$store $skip AND ($condition) AND c.outcome NOT IN ('done','declined')
+			AND NOT EXISTS(SELECT 1 FROM {$t}_activity h WHERE h.store_id=c.store_id AND h.order_id=c.order_id AND h.action='transfer')";
+		$rows = $db->query("SELECT c.order_id,c.manager_id,c.revision FROM $tables WHERE $where
 			ORDER BY c.due_utc,c.order_id LIMIT 100")->rows;
 		foreach ($rows as $row) {
 			$order = (int)$row['order_id'];
@@ -158,7 +180,7 @@ final class Sales {
 			$owner = $ids[$order % count($ids)];
 			$db->query('START TRANSACTION');
 			try {
-				$db->query("UPDATE {$t}_call SET manager_id=$owner,revision=revision+1 WHERE store_id=$store AND order_id=$order AND revision=$rev");
+				$db->query("UPDATE $tables SET c.manager_id=$owner,c.revision=c.revision+1 WHERE c.order_id=$order AND c.revision=$rev AND $where");
 				if ($db->countAffected()) Workflow::record($db,$store,$order,0,'transfer');
 				$db->query('COMMIT');
 			} catch (\Throwable $e) {

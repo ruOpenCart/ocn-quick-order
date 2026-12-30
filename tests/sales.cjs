@@ -20,7 +20,7 @@ $desk = $twig->render('admin/view/template/module/desk.twig',[
  'sales'=>$sales,'calls'=>'/calls','work'=>'/work','store_id'=>0,'actor'=>1,'zone'=>'Europe/Moscow',
  'customer_url'=>'https://store.invalid/index.php?route=extension/ocn_quick_order/module/quick_order.customer',
  'order_url'=>'/order?id=','pool'=>[1=>'Demo'],'stores'=>[['store_id'=>0,'name'=>'Demo']],
- 'total'=>1,'pages'=>1,'page'=>1,'rows'=>[['order_id'=>42,'manager_id'=>1,'revision'=>1,'outcome'=>'open',
+ 'responseStats'=>['waiting'=>1,'expired'=>1,'unassigned'=>0],'total'=>1,'pages'=>1,'page'=>1,'rows'=>[['order_id'=>42,'minutes'=>7,'expired'=>true,'manager_id'=>1,'revision'=>1,'outcome'=>'open',
  'amount'=>'150.00','currency_code'=>'USD','date_added'=>'2026-12-29 11:30:00','priority'=>'normal']],
  'comparison'=>['overall'=>[['orders'=>2,'rate'=>50,'currency_code'=>'EUR','average'=>23,'revenue'=>23,'recent'=>1]]],'can_edit_order'=>true,'trend'=>[['day'=>'2026-12-29','orders'=>1,'currency_code'=>'USD','revenue'=>0,'rate'=>0,'paid'=>0]],
  'stats'=>[['owner'=>1,'orders'=>1,'currency_code'=>'USD','revenue'=>0,'rate'=>0,'paid'=>0,'assigned'=>1]],
@@ -67,6 +67,8 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
     return r.abort()
    })
    await page.goto('https://store.invalid/desk')
+   assert.equal(await page.locator('select[name=state] option[value=expired]').count(),1)
+   assert((await page.locator('body').innerText()).includes(lang==='ru-ru'?'Просрочка реакции, мин · 7':'Response overdue in minutes · 7'))
    for (const report of ['daily','staff']) {
      const download = page.waitForEvent('download')
      await page.click('[data-export='+report+']')

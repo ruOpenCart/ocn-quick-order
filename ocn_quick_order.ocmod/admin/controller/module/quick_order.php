@@ -303,6 +303,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		try {
 			$flow = $this->workflow($id);
 			$sales = $flow['sales'];
+			$sales['callback'] = (int)$this->model_setting_setting->getValue('module_quick_order_order_status_id',$id);
 			$sales['outbound'] = $flow['crm'] && $sales['api'];
 			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
 			$sales['checkout'] = $sales['checkout'] || $sales['payment'];
@@ -751,6 +752,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 						}
 					}
 					$sales = Sales::settings($draftSales);
+					if ($sales['redistribute'] && (!$flow['assign'] || count(array_unique($flow['pool'])) < 2)) throw new \InvalidArgumentException();
 					if ($sales['sequence'] && !isset(Workflow::managers($this->db)[$sales['supervisor']])) throw new \InvalidArgumentException();
 					if ($sales['shifts']) {
 						if (!$flow['assign'] || !$sales['roster']) throw new \InvalidArgumentException();

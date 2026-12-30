@@ -36,8 +36,23 @@ class Desk extends \Opencart\System\Engine\Model {
 		$sql = $this->source($store);
 		if ($priority !== '') $sql .= " AND COALESCE(a.action,'normal')='$priority'";
 		if ($manager !== '') $sql .= ' AND COALESCE(c.manager_id,0)=' . $this->number($manager);
+		$responseStats = [];
+		$clock = 'NULL';
+		$waiting = $expired = '0';
+		if (!empty($sales['response'])) {
+			$minutes = (int)$sales['response_minutes'];
+			$waiting = Sales::awaiting((int)($sales['callback'] ?? 0));
+			$expired = "f.created<=UTC_TIMESTAMP()-INTERVAL $minutes MINUTE";
+			$clock = "IF($waiting,TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),DATE_ADD(f.created,INTERVAL $minutes MINUTE)),NULL)";
+			$responseStats = $this->db->query("SELECT COUNT(*) AS waiting,COALESCE(SUM($expired),0) AS expired,
+				COALESCE(SUM(COALESCE(c.manager_id,0)=0),0) AS unassigned $sql AND $waiting")->row;
+		} elseif (in_array($state,['unanswered','expired'],true)) {
+			$state = '';
+		}
 		$sql .= match ($state) {
 			'' => '',
+			'unanswered' => " AND $waiting",
+			'expired' => " AND $waiting AND $expired",
 			'new' => " AND (c.order_id IS NULL OR (c.outcome='open' AND f.first_action IS NULL AND c.note='' AND c.due_utc IS NULL))",
 			'late' => ' AND c.due_utc < UTC_TIMESTAMP()',
 			'next' => ' AND c.due_utc >= UTC_TIMESTAMP()',
@@ -105,9 +120,13 @@ class Desk extends \Opencart\System\Engine\Model {
 		$page = min($page, $pages);
 		$offset = ($page - 1) * 25;
 		$rows = $this->db->query("SELECT o.order_id,o.date_added,o.currency_code,ROUND(o.total*o.currency_value,4) AS amount,
-			COALESCE(a.action,'normal') AS priority,c.manager_id,c.outcome,c.revision,c.due_utc,c.due_utc<UTC_TIMESTAMP() AS late,f.utm
+			COALESCE(a.action,'normal') AS priority,c.manager_id,c.outcome,c.revision,c.due_utc,c.due_utc<UTC_TIMESTAMP() AS late,f.utm,$clock AS remaining
 			$sql ORDER BY late DESC,priority DESC,c.due_utc IS NULL,c.due_utc,o.order_id DESC LIMIT $offset,25")->rows;
 		foreach ($rows as &$row) {
+			if ($row['remaining'] !== null) {
+				$row['expired'] = (int)$row['remaining'] <= 0;
+				$row['minutes'] = (int)ceil(abs((int)$row['remaining']) / 60);
+			}
 			if ($row['due_utc']) $row['due'] = (new \DateTimeImmutable($row['due_utc'], new \DateTimeZone('UTC')))->setTimezone($zone)->format('Y-m-d H:i');
 			$row['tags'] = json_decode($row['utm'] ?? '', true) ?: [];
 		}
@@ -122,7 +141,7 @@ class Desk extends \Opencart\System\Engine\Model {
 		}
 		$jobs = $this->db->query("SELECT id,order_id,channel,kind,state,code,attempts,updated FROM $table
 			WHERE store_id=$store ORDER BY state IN ('failed','unknown') DESC,id DESC LIMIT 50")->rows;
-		return compact('comparison','priority','manager','state','page','pages','rows','stats','trend','jobs','total','reasons','health');
+		return compact('responseStats','comparison','priority','manager','state','page','pages','rows','stats','trend','jobs','total','reasons','health');
 	}
 
 	public function change(int $store, array $post, int $actor = 0, int $repeat = 0, array $sales = []): void {
