@@ -575,3 +575,5 @@ $_['desk_no_owner'] = 'Of these, unassigned';
 $_['desk_left_time'] = 'Response due in minutes';
 $_['desk_over_time'] = 'Response overdue in minutes';
 $_['desk_snapshot'] = 'At page load, all states';
+
+$_['service_delivery'] = 'Shipping and payment preferences';

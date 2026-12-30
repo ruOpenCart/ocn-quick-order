@@ -198,6 +198,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'layout' => Appearance::layout($context['settings']) ?? Appearance::layout([]),
 			'appearance' => Appearance::read($context['settings']) ?? Appearance::read([]),
 			'appearance_locale' => $context['code'],
+			'countries' => !empty($context['settings'][Workflow::KEY]) || !empty($context['settings']['module_quick_order_sales']) ? $this->countries($context) : [],
 			'flow' => Workflow::read($context['settings']),
 			'fields' => $fields
 		];
@@ -495,6 +496,125 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		return compact('line', 'totals', 'total', 'preview');
 	}
 
+	private function countries(array $context): array {
+		if (!Workflow::read($context['settings'])['sales']['delivery']) return [];
+		$this->load->model('localisation/country');
+		return array_column($this->model_localisation_country->getCountries(),'name','country_id');
+	}
+
+	private function estimate(array $context,array $post,string $token,?array $cart,bool $submit): array {
+		$calculate = fn() => $cart===null ? $this->calculate($context,$post,$token) : $this->basketQuote($context,$token,$cart);
+		if (empty($post['delivery'])) return $calculate();
+		$input = $post['delivery'];
+		if (!is_array($input) || !$this->countries($context)) throw new DomainException('changed');
+		foreach ($input as $value) if (!is_string($value) || preg_match('/[<>\x00-\x1f]/',$value)) throw new DomainException('changed');
+		$country = $this->model_localisation_country->getCountry((int)($input['country_id'] ?? 0));
+		$zones = $shipping = $payment = [];
+		$pending = static function() use (&$zones,&$shipping,&$payment,$submit) {
+			if ($submit) throw new DomainException('changed');
+			return ['preview'=>['methods'=>compact('zones','shipping','payment')]];
+		};
+		if (!$country || empty($country['status'])) return $pending();
+		$country_id = (int)$country['country_id'];
+		$this->load->model('localisation/zone');
+		$zones = array_column($this->model_localisation_zone->getZonesByCountryId($country_id),'name','zone_id');
+		$zone_id = $zones ? (int)($input['zone_id'] ?? 0) : 0;
+		if ($zones && !isset($zones[$zone_id])) return $pending();
+		$address = compact('country_id','zone_id') + ['country'=>$country['name'],'zone'=>$zones[$zone_id] ?? '','address_format'=>$country['address_format'] ?? ''];
+		foreach (['city'=>128,'address_1'=>128,'postcode'=>10] as $key=>$max) {
+			$value = trim($input[$key] ?? '');
+			if ((!$value && ($key!=='postcode' || $country['postcode_required'])) || mb_strlen($value)>$max) return $pending();
+			$address[$key] = $value;
+		}
+		$old = [$this->cart,$this->tax,$this->session->data];
+		try {
+			$tax = clone $this->tax;
+			$tax->clear();
+			$tax->setShippingAddress($country_id,$zone_id);
+			$tax->setPaymentAddress($country_id,$zone_id);
+			$tax->setStoreAddress((int)$this->config->get('config_country_id'),(int)$this->config->get('config_zone_id'));
+			$this->registry->set('tax',$tax);
+			$quote = $calculate();
+			$lines = $quote['lines'] ?? [$quote['line']];
+			$weight = 0;
+			$ships = false;
+			foreach ($lines as &$line) {
+				$product = $this->model_catalog_product->getProduct($line['product_id']);
+				$line += $product;
+				if (!$product['shipping']) continue;
+				$ships = true;
+				$mass = (float)$product['weight'];
+				foreach ($line['option'] as $option) {
+					$oid = (int)($option['product_option_value_id'] ?? 0);
+					if (!$oid) continue;
+					$opt = $this->db->query('SELECT weight,weight_prefix FROM '.DB_PREFIX."product_option_value WHERE product_option_value_id=$oid")->row;
+					if ($opt) $mass += ($opt['weight_prefix']==='-' ? -1 : 1)*$opt['weight'];
+				}
+				$weight += $this->weight->convert($mass*$line['quantity'],$product['weight_class_id'],$this->config->get('config_weight_class_id'));
+			}
+			unset($line);
+			$this->registry->set('cart', new class($lines,$weight,$ships,$quote['total']) {
+				public function __construct(private array $lines,private float $weight,private bool $ships,private float $total) {}
+				public function getProducts(): array { return $this->lines; }
+				public function getWeight(): float { return $this->weight; }
+				public function getSubTotal(): float { return array_sum(array_column($this->lines,'total')); }
+				public function getTotal(): float { return $this->total; }
+				public function countProducts(): int { return array_sum(array_column($this->lines,'quantity')); }
+				public function hasShipping(): bool { return $this->ships; }
+				public function hasSubscription(): bool { return false; }
+				public function hasProducts(): bool { return true; }
+			});
+			unset($this->session->data['shipping_method'],$this->session->data['payment_method']);
+			$this->session->data['shipping_address'] = $this->session->data['payment_address'] = $address;
+			$delivery = ['address'=>$address,'shipping'=>[]];
+			foreach (['shipping','payment'] as $type) {
+				if ($type==='shipping' && !$ships) continue;
+				$choices = [];
+				foreach ($this->model_setting_extension->getExtensionsByType($type) as $ext) {
+					$code = $ext['code'];
+					if (!$this->config->get($type.'_'.$code.'_status')) continue;
+					try {
+						$model = $this->factory->model("extension/{$ext['extension']}/$type/$code");
+						$result = $type==='shipping' ? $model->getQuote($address) : $model->getMethods($address);
+						if (!empty($result['error'])) continue;
+						foreach ($result[$type==='shipping'?'quote':'option'] ?? [] as $method) {
+							if (empty($method['code']) || empty($method['name'])) continue;
+							$key = $method['code'];
+							$choices[$key] = $method;
+							${$type}[$key] = html_entity_decode(strip_tags($method['name'].' '.($method['text'] ?? '')),ENT_QUOTES,'UTF-8');
+						}
+					} catch (Throwable) { continue; }
+				}
+				$method = $choices[$input[$type] ?? ''] ?? null;
+				if (!$method) return $pending();
+				$delivery[$type] = $this->session->data[$type.'_method'] = $method;
+				if ($type==='shipping') {
+					if (!isset($context['totals']['shipping']) || !is_numeric($method['cost'] ?? null) || $method['cost']<0) return $pending();
+					$cost = (float)$method['cost'];
+					$last = array_pop($quote['totals']);
+					$quote['totals'][] = $this->totalRow('shipping',$method['name'],$cost);
+					$quote['total'] += $cost;
+					if (isset($context['totals']['tax'])) foreach ($tax->getRates($cost,(int)($method['tax_class_id'] ?? 0)) as $rate) {
+						$quote['totals'][] = $this->totalRow('tax',$rate['name'],$rate['amount']);
+						$quote['total'] += $rate['amount'];
+					}
+					if (!is_finite($quote['total']) || $quote['total']>=100000000000) throw new DomainException('changed');
+					$last['value'] = $quote['total'];
+					$quote['totals'][] = $last;
+				}
+			}
+			$quote['delivery'] = $delivery;
+			$quote['preview']['methods'] = compact('zones','shipping','payment');
+			$quote['preview']['signature'] = $this->sign([$quote['preview']['signature'],$delivery,$quote['totals']]);
+			$quote['preview']['total'] = $this->currency->format($quote['total'],$context['currency']['code']);
+			return $quote;
+		} finally {
+			$this->registry->set('cart',$old[0]);
+			$this->registry->set('tax',$old[1]);
+			$this->session->data = $old[2];
+		}
+	}
+
 	private function totalRow(string $code, string $title, float $value): array {
 		return ['extension' => 'opencart', 'code' => $code, 'title' => $title, 'value' => $value,
 			'sort_order' => (int)$this->config->get('total_' . $code . '_sort_order')];
@@ -608,7 +728,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		if (!$submit || !isset($parts[4])) {
 			$context = $this->context($id);
 			if (!hash_equals($this->formMac($id, $parts[1], $context), $parts[3])) throw new DomainException('form_changed');
-			if (!$submit) return ($basket ? $this->basketQuote($context,$token,$this->basket()) : $this->calculate($context, $post, $token))['preview'];
+			if (!$submit) return $this->estimate($context,$post,$token,$basket ? $this->basket() : null,false)['preview'];
 			$result = 'error';
 		}
 
@@ -664,7 +784,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 						throw new DomainException('limit');
 					}
 				}
-				$quote = $basket ? $this->basketQuote($context,$token,$cartRows) : $this->calculate($context, $post, $token);
+				$quote = $this->estimate($context,$post,$token,$basket ? $cartRows : null,true);
 				if (!is_string($post['signature'] ?? null) || !hash_equals($quote['preview']['signature'], $post['signature'])) throw new DomainException('changed');
 
 				$info = $context['info'];
@@ -821,6 +941,13 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$order[$type . '_method'] = $type === 'payment' ? ['name' => '', 'code' => ''] : [];
 		}
 
+		if (isset($quote['delivery'])) {
+			foreach (['shipping','payment'] as $type) {
+				foreach ($quote['delivery']['address'] as $key=>$value) $order[$type.'_'.$key] = $value;
+				$order[$type.'_firstname'] = $name;
+				$order[$type.'_method'] = $quote['delivery'][$type];
+			}
+		}
 		$this->load->model('checkout/order');
 		$orderId = $this->model_checkout_order->addOrder($order);
 		// OC 4.1's first-history mail listener ignores notify=false. Call the

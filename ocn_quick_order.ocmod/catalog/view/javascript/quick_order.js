@@ -74,8 +74,20 @@
     }
 
     // Only the quote and submit routes receive the selected product fields.
+    const address = form.querySelector('[data-address]')
+    form.querySelector('[data-delivery]')?.addEventListener('change', event => {
+      address.disabled = address.hidden = !event.target.checked
+      quote()
+    })
+    address?.addEventListener('input', event => {
+      if (event.target.name === 'delivery[country_id]') form.elements['delivery[zone_id]'].value = ''
+      quote(300)
+    })
     function selection() {
       const body = new FormData()
+      if (address && !address.disabled) {
+        for (const el of address.elements) body.set(el.name, el.value)
+      }
       body.set('product_id', form.dataset.product)
       body.set('quick_order_token', form.dataset.token)
       body.set('quantity', quantity.value)
@@ -211,6 +223,18 @@
         const json = await request(form.dataset.quote, selection())
         if (current !== revision || !dialog.open || !dialog.isConnected) return
         if (json?.form_changed) return invalidateForm(json.error?.warning)
+        if (json?.methods && address) {
+          for (const [key, list] of Object.entries(json.methods)) {
+            const select = form.elements['delivery[' + (key === 'zones' ? 'zone_id' : key) + ']']
+            const value = select.value
+            select.replaceChildren(new Option('—', ''))
+            for (const [id, name] of Object.entries(list)) select.add(new Option(name, id, false, id === value))
+          }
+          if (!json.signature) {
+            node('total').textContent = '—'
+            return
+          }
+        }
         if (json) updateLimits(json)
         if (!json?.signature || !json.total || json.error) {
           node('total').textContent = '—'

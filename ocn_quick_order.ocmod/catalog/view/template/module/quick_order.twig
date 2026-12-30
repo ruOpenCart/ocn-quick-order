@@ -30,6 +30,16 @@
       {% endfor %}
       <dl data-qo-options hidden></dl>
       <button type="button" class="btn btn-link ocn-quick-order-edit" data-qo-edit hidden><i class="fa-solid fa-sliders" aria-hidden="true"></i> {{ button_options }}</button>
+      {% if countries %}
+        <label><input type="checkbox" data-delivery/> {{ qo_delivery }}</label>
+        <fieldset data-address hidden disabled>
+          <small>{{ qo_hint }}</small>
+          <label class="d-block">{{ qo_country }}<select class="form-select" name="delivery[country_id]"><option value="">—</option>{% for id,name in countries %}<option value="{{ id }}">{{ name|e }}</option>{% endfor %}</select></label>
+          <label class="d-block">{{ qo_zone }}<select class="form-select" name="delivery[zone_id]"></select></label>
+          {% for key in ['city','address_1','postcode'] %}<label class="d-block">{{ _context['qo_' ~ key] }}<input class="form-control" maxlength="{{ key=='postcode' ? 10 : 128 }}" name="delivery[{{ key }}]"/></label>{% endfor %}
+          {% for key in ['shipping','payment'] %}<label class="d-block">{{ _context['qo_' ~ key] }}<select class="form-select" name="delivery[{{ key }}]"></select></label>{% endfor %}
+        </fieldset>
+      {% endif %}
       <div class="ocn-quick-order-totals">
         <div class="input-group ocn-quick-order-stepper"{% if basket %} hidden{% endif %}>
           <button type="button" class="btn btn-outline-secondary" data-qo-step="-1" aria-label="{{ entry_quantity }} −1" aria-controls="input-qo-quantity"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>

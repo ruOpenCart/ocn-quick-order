@@ -89,3 +89,13 @@ $_['service_preferences'] = 'Quick order emails for this store. Uncheck and save
 $_['service_letters'] = 'Email me about requests, checkout reminders and payment links at my account address.';
 $_['service_offers'] = 'Email me personal offers and invitations to buy again.';
 $_['service_apply'] = 'Save preferences';
+
+$_['qo_delivery'] = 'Choose shipping and payment now';
+$_['qo_country'] = 'Country';
+$_['qo_zone'] = 'Region';
+$_['qo_city'] = 'City';
+$_['qo_address_1'] = 'Street address';
+$_['qo_postcode'] = 'Postcode';
+$_['qo_shipping'] = 'Delivery or pickup point';
+$_['qo_payment'] = 'Payment method';
+$_['qo_hint'] = 'Choose available methods. Payment is separate. If no options appear, uncheck to arrange delivery with a manager.';
