@@ -153,7 +153,7 @@ $desk->change(0,['recover'=>'1'],1,0,$report);
 verify(!$db->query("SELECT 1 FROM oc_ocn_quick_order_job WHERE store_id=0 AND state<>'unknown'")->num_rows &&
 	$db->query("SELECT 1 FROM oc_ocn_quick_order_job WHERE store_id=1 AND state='sending'")->num_rows>0,'recovery isolated, no automatic resend');
 
-$db->query("CREATE TEMPORARY TABLE qo_digits (n INT)");
+$db->query("CREATE TABLE qo_digits (n INT)");
 $db->query("INSERT INTO qo_digits VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)");
 $db->query("INSERT INTO oc_ocn_quick_order_journal (store_id,product_id,order_id,result,mail,date_added,source)
 	SELECT 8,40,0,'created','sent',NOW(),'product' FROM qo_digits a CROSS JOIN qo_digits b CROSS JOIN qo_digits c CROSS JOIN qo_digits d");

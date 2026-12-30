@@ -10,13 +10,19 @@
 >
 > Clearing diagnostics removes only journal events. Uninstalling with cleanup enabled deletes order badges, consent links, assignments, notes, reminders, email preferences, scheduled messages and edit history across all stores. Test the action on a test store first. Proceed on a live store only if you understand the consequences. Make an independent backup of the files and database before any destructive action.
 
-[Версия 1.23.0](CHANGELOG.md) · OpenCart 4.1.0.4 · PHP от 8.1 · `ocn_quick_order.ocmod.zip`
+[Версия 1.23.1](CHANGELOG.md) · OpenCart 4.1.0.4 · PHP от 8.1 · `ocn_quick_order.ocmod.zip`
 
 Кнопка «Купить в один клик» в карточке и списках товаров. Покупатель выбирает опции и количество, оставляет имя и телефон, соглашается на обработку персональных данных. В «Продажи → Заказы» появляется заказ в статусе «Ожидает звонка». Менеджер звонит, согласует доставку и оплату и переводит заказ в обработку. Скрипт и стили подключает сам модуль, без jQuery и Bootstrap JS: диалог — штатный `<dialog>`.
 
 Модуль работает со штатной темой OpenCart (Bootstrap 5) и с темой AI Simple. Разметка использует собственные классы `ocn-quick-order*` поверх классов Bootstrap 5 и не зависит от классов темы. AI Simple только оформляет эти классы.
 
 Номер версии и совместимость — по [правилам OCN](https://github.com/ruOpenCart/opencart/blob/4.x.x.x-ru/ocn/VERSIONING.md).
+
+## Резервы в 1.23.1
+
+Прямое обновление с 1.21.0, 1.22.0 и 1.23.0 сохраняет таблицы и действующие резервы. В MySQL 8.4 исправлена проверка транзакции. При повторном освобождении количество не увеличивается снова. Для автоматического снятия резервов нужен ежеминутный cron.
+
+Перед возвратом на 1.23.0 или более раннюю версию остановите приём заявок и cron, отключите резервирование во всех магазинах и сохраните настройки. Проверьте отсутствие записей в таблице резервов и сверьте остатки товара и вариантов. Не удаляйте строки вручную. На MySQL не включайте резервы в 1.23.0. Сначала проверьте восстановление независимой резервной копии на тестовом магазине.
 
 ## Срок первой реакции (1.23.0)
 

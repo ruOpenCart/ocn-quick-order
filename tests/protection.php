@@ -26,7 +26,7 @@ $r->set('db', $db);
 $editor = new Editor($r);
 $meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);
 $schema = new Schema($db);
-foreach (['1.21.0', '1.22.0'] as $from) {
+foreach (['1.21.0', '1.22.0', '1.23.0'] as $from) {
 	verify($schema->plan($meta['code'], $from, $meta) === [], "1.23 updater preserves existing tables from $from");
 }
 $analytics = json_decode(file_get_contents(__DIR__ . '/schema-1.15.0.json'), true, 512, JSON_THROW_ON_ERROR);

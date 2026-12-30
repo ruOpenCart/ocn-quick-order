@@ -60,7 +60,7 @@ verify(\Opencart\System\Library\Extension\OcnQuickOrder\Sales::trace($graph,'cre
 $nodes[2]['yes']='1';
 try { \Opencart\System\Library\Extension\OcnQuickOrder\Sales::tree($nodes); verify(false,'cycle'); } catch (InvalidArgumentException) { verify(true,'reject automation cycle'); }
 
-$db->query("CREATE TEMPORARY TABLE `oc_return` (order_id INT)");
+$db->query("CREATE TABLE `oc_return` (order_id INT)");
 $db->query("INSERT INTO oc_return VALUES(184)");
 $db->query("UPDATE oc_order SET order_status_id=5,total=10.5 WHERE order_id IN (181,183)");
 $db->query("INSERT INTO oc_order_product(order_id,order_product_id,name,quantity,product_id) VALUES(181,20,'Item',1,40),(183,21,'Item',2,40)");

@@ -8,7 +8,7 @@ require $argv[1].'/system/library/db/mysqli.php';
 $mode=$argv[3];
 $root=$mode==='upgrade' ? dirname(__DIR__).'/ocn_quick_order.ocmod' : getenv('QO_PREVIOUS_PACKAGE');
 $version=json_decode(file_get_contents($root.'/install.json'),true)['version'];
-if ($version!==($mode==='upgrade' ? '1.23.0' : '1.22.0')) throw new RuntimeException('fixture version');
+if ($version!==($mode==='upgrade' ? '1.23.1' : '1.22.0')) throw new RuntimeException('fixture version');
 require $root.'/system/library/workflow.php';
 $db = new \Opencart\System\Library\DB('mysqli','127.0.0.1','root',getenv('QO_TEST_PASSWORD'),'qo_protection_test',(int)$argv[2]);
 Workflow::install($db);
