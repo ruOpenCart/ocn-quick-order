@@ -13,9 +13,9 @@ class Calls extends \Opencart\System\Engine\Model {
 	}
 
 	// Read the stored order, without applying current catalogue prices or exposing upload codes.
-	private function review(int $store, int $order): array {
+	public function review(int $store, int $order): array {
 		$prefix = DB_PREFIX;
-		$info = $this->db->query("SELECT currency_code,currency_value,total,date_modified,order_status_id,invoice_no FROM `{$prefix}order` WHERE store_id=$store AND order_id=$order")->row;
+		$info = $this->db->query("SELECT customer_id,currency_code,currency_value,total,date_modified,order_status_id,invoice_no FROM `{$prefix}order` WHERE store_id=$store AND order_id=$order")->row;
 		if (!$info) throw new \InvalidArgumentException();
 		$items = $this->db->query("SELECT order_product_id,product_id,name,quantity,price,total,tax FROM {$prefix}order_product WHERE order_id=$order ORDER BY order_product_id")->rows;
 		$options = $this->db->query("SELECT order_product_id,product_option_id,product_option_value_id,name,value,type FROM {$prefix}order_option WHERE order_id=$order ORDER BY order_option_id")->rows;
@@ -34,6 +34,34 @@ class Calls extends \Opencart\System\Engine\Model {
 			];
 		}
 		return ['lines' => $lines, 'order_total' => $money($info['total']), 'snapshot' => hash('sha256', serialize([$info, $items, $options]))];
+	}
+
+	// Validate the actual lines produced by OpenCart, including aggregate stock across options.
+	public function verifyItems(int $order, array $posted): void {
+		$p = DB_PREFIX;
+		$expected = [];
+		foreach ($posted as $line) {
+			$id = $this->number($line['product_id'] ?? '');
+			$n = $this->number($line['quantity'] ?? '');
+			if (!$id || !$n) throw new \DomainException();
+			$expected[$id] = ($expected[$id] ?? 0) + $n;
+		}
+		$rows = $this->db->query("SELECT l.product_id,SUM(l.quantity) AS units,p.minimum,p.quantity,p.subtract,p.status
+			FROM {$p}order_product l LEFT JOIN {$p}product p USING(product_id) WHERE l.order_id=$order
+			GROUP BY l.product_id,p.minimum,p.quantity,p.subtract,p.status FOR UPDATE")->rows;
+		if (!$rows || count($expected) !== count($rows)) throw new \DomainException();
+		foreach ($rows as $line) {
+			$n = (int)$line['units'];
+			if (!$line['status'] || $n !== ($expected[$line['product_id']] ?? 0) || $n < $line['minimum']
+				|| ($line['subtract'] && $n > $line['quantity'])) throw new \DomainException();
+		}
+		$bad = $this->db->query("SELECT v.product_option_value_id FROM {$p}order_option o
+			JOIN {$p}order_product l USING(order_id,order_product_id)
+			LEFT JOIN {$p}product_option_value v USING(product_option_value_id)
+			WHERE o.order_id=$order AND o.type IN ('select','radio','checkbox')
+			GROUP BY v.product_option_value_id,v.quantity,v.subtract
+			HAVING v.product_option_value_id IS NULL OR (v.subtract=1 AND SUM(l.quantity)>v.quantity) FOR UPDATE");
+		if ($bad->num_rows) throw new \DomainException();
 	}
 
 	public function agenda(int $store, array $post, \DateTimeZone $zone, int $actor = 0, int $repeat = 0, array $sales = []): array {

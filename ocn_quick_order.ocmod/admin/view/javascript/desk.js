@@ -92,11 +92,25 @@
         const url = new URL(modify.href)
         if (url.origin !== location.origin) throw new Error()
         open.hidden = true
+        frame.onload = () => {
+          const win = frame.contentWindow
+          if (!win?.jQuery || !win.document.querySelector('#button-confirm')) return
+          win.jQuery.ajaxPrefilter(options => {
+            const target = new URL(options.url, win.location.href)
+            if (target.searchParams.get('route') !== 'sale/order.call' || target.searchParams.get('call') !== 'confirm') return
+            const guard = new URL(labels.calls, location.href)
+            guard.searchParams.set('route', guard.searchParams.get('route').replace(/\.calls$/, '.revise'))
+            for (const key of ['call','currency','language']) guard.searchParams.set(key, target.searchParams.get(key))
+            options.url = guard.href
+            options.data += '&qo_snapshot=' + current.snapshot + '&qo_revision=' + (current.revision || 0)
+          })
+        }
         frame.src = url.href
         native.showModal()
       })
       native.querySelector('[data-return]').onclick = () => native.close()
       native.onclose = () => {
+        frame.onload = null
         frame.removeAttribute('src')
         open.hidden = true
         review(() => {})

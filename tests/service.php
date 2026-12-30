@@ -236,3 +236,17 @@ $event->completed($route,$args,$output);
 verify($stock()===[8,6],'only native order subtracts product and option once');
 verify($db->query("SELECT * FROM oc_order_history")->num_rows===2 &&
 	$db->query("SELECT * FROM oc_order_history WHERE order_id=51 AND order_status_id=16 AND notify=0")->num_rows===1,'one silent source closure after two callbacks');
+
+$db->query("ALTER TABLE oc_product ADD minimum INT DEFAULT 1, ADD status INT DEFAULT 1");
+$db->query("ALTER TABLE oc_order_option ADD type VARCHAR(12) DEFAULT 'select'");
+$posted = [['product_id'=>'40','quantity'=>'2']];
+$calls->verifyItems(51,$posted);
+verify(true,'editor verifies stored products and options');
+foreach (['oc_product','oc_product_option_value'] as $target) {
+	$db->query("UPDATE $target SET quantity=1");
+	try { $calls->verifyItems(51,$posted); verify(false,'insufficient stock'); }
+	catch (\DomainException) { verify(true,'editor rejects insufficient '.$target); }
+	$db->query("UPDATE $target SET quantity=10");
+}
+try { $calls->verifyItems(51,[['product_id'=>'40','quantity'=>'1']]); verify(false,'wrong quantity'); }
+catch (\DomainException) { verify(true,'editor rejects silently skipped units'); }

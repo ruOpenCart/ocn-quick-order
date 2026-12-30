@@ -424,6 +424,45 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($json));
 	}
 
+	public function revise(): void {
+		if (!$this->allowed(true)) return;
+		$this->db->query('START TRANSACTION');
+		try {
+			$id = $this->storeId();
+			$order = (int)($this->request->post['order_id'] ?? 0);
+			$this->load->model('setting/setting');
+			$this->load->model('extension/ocn_quick_order/calls');
+			$calls = $this->model_extension_ocn_quick_order_calls;
+			if ($id < 0 || !$order || ($this->request->get['call'] ?? '') !== 'confirm'
+				|| !$this->user->hasPermission('access','sale/order') || !$this->user->hasPermission('modify','sale/order')
+				|| !$this->model_setting_setting->getValue('module_quick_order_status',$id)
+				|| !$this->workflow($id)['sales']['inline']) throw new \DomainException();
+			$status = (int)$this->model_setting_setting->getValue('module_quick_order_order_status_id',$id);
+			$row = \Opencart\System\Library\Extension\OcnQuickOrder\Service::pending($this->db,$id,$order,$status);
+			$key = "store_id=$id AND order_id=$order";
+			$t = DB_PREFIX . 'ocn_quick_order';
+			if (!hash_equals($calls->review($id,$order)['snapshot'],$this->request->post['qo_snapshot'] ?? '')
+				|| (string)(int)$row['revision'] !== ($this->request->post['qo_revision'] ?? '')
+				|| $this->db->query("SELECT 1 FROM {$t}_link WHERE $key AND purpose IN ('attempt','draft') AND expires>UTC_TIMESTAMP() FOR UPDATE")->num_rows) throw new \DomainException();
+			unset($this->request->post['qo_snapshot'],$this->request->post['qo_revision']);
+			$this->load->controller('sale/order.call');
+			$result = json_decode($this->response->getOutput(),true);
+			if (!empty($result['error'])) {
+				$this->db->query('ROLLBACK');
+				return;
+			}
+			if (empty($result['success']) || (int)$result['order_id'] !== $order) throw new \DomainException();
+			\Opencart\System\Library\Extension\OcnQuickOrder\Service::pending($this->db,$id,$order,$status,(int)$row['customer_id']);
+			$calls->verifyItems($order,$this->request->post['product'] ?? []);
+			$this->db->query("DELETE FROM {$t}_link WHERE $key");
+			Workflow::record($this->db,$id,$order,(int)$this->user->getId(),'edited');
+			$this->db->query('COMMIT');
+		} catch (\Throwable) {
+			$this->db->query('ROLLBACK');
+			$this->response->setOutput(json_encode(['error'=>$this->language->get('service_conflict')]));
+		}
+	}
+
 	public function calls(): void {
 		if (!$this->allowed(true)) return;
 		try {

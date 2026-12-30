@@ -205,6 +205,7 @@
         {% endif %}
         <details class="mb-2"><summary>{{ desk_history }}</summary><ol class="small" data-log></ol></details>
         <template data-actions>
+          <span data-code="edited">{{ service_edited }}</span>
           <span data-code="checkout">{{ service_started }}</span>
           {% for name in ['follow','escalate'] %}<span data-code="{{ name }}">{{ _context['job_' ~ name] }}</span>{% endfor %}
           {% for name in ['open','missed','later','done','declined'] %}<span data-code="{{ name }}">{{ _context['text_call_' ~ name] }}</span>{% endfor %}
