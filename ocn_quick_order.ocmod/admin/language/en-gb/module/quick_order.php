@@ -522,3 +522,15 @@ $_['service_trend_help'] = 'Days with matching requests are grouped by currency.
 $_['service_pending'] = 'Checkout incomplete. Check for a separate customer order before processing.';
 $_['service_converted'] = 'Linked order confirmed';
 $_['service_started'] = 'Customer started checkout';
+
+$_['service_insights'] = 'Funnel and sales comparison';
+$_['service_periods'] = 'Last 30 full days vs the preceding 30 by request date. Linked orders replace source status and amount. Average includes completed orders only. Stages may overlap.';
+$_['service_overall'] = 'Overall conversion';
+$_['service_channel'] = 'UTM source';
+$_['service_owner'] = 'Manager';
+$_['service_group'] = 'Group and currency';
+$_['service_period'] = 'Period';
+$_['service_linked'] = 'Via checkout';
+$_['service_average'] = 'Average order';
+$_['service_recent'] = 'Last 30';
+$_['service_previous'] = 'Previous 30';

@@ -69,6 +69,23 @@ class Desk extends \Opencart\System\Engine\Model {
 			ROUND(AVG(TIMESTAMPDIFF(SECOND,f.created,f.first_action))/60,1) AS minutes";
 		$stats = $this->db->query("SELECT COALESCE(c.manager_id,0) AS owner,$extra $metrics
 			$sql GROUP BY COALESCE(c.manager_id,0),$currency ORDER BY orders DESC")->rows;
+		$comparison = [];
+		if (!empty($sales['insights'])) {
+			$today = new \DateTimeImmutable('today',$zone);
+			$start = $today->modify('-60 days')->format('Y-m-d');
+			$middle = $today->modify('-30 days')->format('Y-m-d');
+			$end = $today->format('Y-m-d');
+			$period = "IF(o.date_added>='$middle',1,0)";
+			$channel = "COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(f.utm),f.utm,'{}'),'$.source')),''),'')";
+			foreach (['overall'=>'0+0','channel'=>$channel,'owner'=>'COALESCE(c.manager_id,0)'] as $dimension=>$group) {
+				$comparison[$dimension] = $this->db->query("SELECT $period AS recent,$group AS segment,$metrics,
+					COUNT(f.first_action) AS handled,COUNT(dest.order_id) AS linked,
+					ROUND(100*AVG($status IN ($paid)),1) AS rate,
+					ROUND(AVG(IF($status IN ($paid),$amount,NULL)),2) AS average
+					$sql AND o.date_added>='$start' AND o.date_added<'$end'
+					GROUP BY recent,segment,$currency ORDER BY segment,currency_code,recent DESC")->rows;
+			}
+		}
 		$trend = [];
 		if (!empty($sales['dashboard'])) {
 			$today = new \DateTimeImmutable('today',$zone);
@@ -105,7 +122,7 @@ class Desk extends \Opencart\System\Engine\Model {
 		}
 		$jobs = $this->db->query("SELECT id,order_id,channel,kind,state,code,attempts,updated FROM $table
 			WHERE store_id=$store ORDER BY state IN ('failed','unknown') DESC,id DESC LIMIT 50")->rows;
-		return compact('priority','manager','state','page','pages','rows','stats','trend','jobs','total','reasons','health');
+		return compact('comparison','priority','manager','state','page','pages','rows','stats','trend','jobs','total','reasons','health');
 	}
 
 	public function change(int $store, array $post, int $actor = 0, int $repeat = 0, array $sales = []): void {

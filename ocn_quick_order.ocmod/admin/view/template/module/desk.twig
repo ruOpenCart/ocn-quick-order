@@ -124,6 +124,26 @@
         {% if reasons %}<h3>{{ sales_reasons }}</h3><ul>{% for row in reasons %}<li>{{ _context['sales_' ~ row.reason] }} · {{ row.n }}</li>{% endfor %}</ul>{% endif %}
       {% endif %}
     </section>
+    {% if sales.insights %}
+      <section class="card p-3 mb-3">
+        <h2>{{ service_insights }}</h2><p>{{ service_periods }}</p>
+        {% for dimension,groups in comparison %}
+          <details {% if dimension == 'overall' %}open{% endif %} class="mb-2">
+            <summary>{{ _context['service_' ~ dimension] }}</summary>
+            <div class="table-responsive"><table class="table align-middle">
+              <thead><tr><th>{{ service_group }}</th><th>{{ service_period }}</th><th>{{ desk_count }}</th><th>{{ sales_handled }}</th><th>{{ service_linked }}</th><th>{{ desk_paid }}</th><th>{{ desk_share }}</th><th>{{ service_average }}</th><th>{{ desk_revenue }}</th></tr></thead>
+              <tbody>{% for row in groups %}
+                <tr><th scope="row">{% if dimension == 'channel' %}{{ row.segment|default('—')|e }}{% elseif dimension == 'owner' %}{{ pool[row.segment]|default(text_call_unassigned)|e }}{% endif %} {{ row.currency_code|e }}</th>
+                  <td>{{ row.recent ? service_recent : service_previous }}</td>
+                  <td>{{ row.orders }}</td><td>{{ row.handled }}</td><td>{{ row.linked }}</td><td>{{ row.paid }}</td>
+                  <td><progress max="100" value="{{ row.rate }}" aria-label="{{ desk_share|e }}"></progress> {{ row.rate }}%</td>
+                  <td>{{ row.average ?? '—' }}</td><td>{{ row.revenue }}</td></tr>
+              {% else %}<tr><td colspan="9">—</td></tr>{% endfor %}</tbody>
+            </table></div>
+          </details>
+        {% endfor %}
+      </section>
+    {% endif %}
     {% if sales.dashboard %}
       <section class="card card-body mb-3">
         <h2>{{ service_trend }}</h2>

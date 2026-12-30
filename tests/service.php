@@ -148,6 +148,14 @@ foreach (['stats','trend'] as $part) {
 	$usd=array_filter($summary[$part],fn($row)=>$row['currency_code']==='USD');
 	verify(count($usd)===1 && (float)reset($usd)['revenue']===666.0 && (int)reset($usd)['paid']===1,"linked checkout in $part");
 }
+$db->query("UPDATE oc_order SET date_added=CURDATE()-INTERVAL 2 DAY WHERE order_id=45");
+$db->query("UPDATE oc_ocn_quick_order_flow SET utm='{\"source\":\"shop\"}' WHERE order_id=45");
+$comparison=$desk->listing(0,[],[5],$zone,['insights'=>1])['comparison'];
+$source=array_values(array_filter($comparison['channel'],fn($r)=>$r['segment']==='shop'));
+verify(count($source)===1 && (int)$source[0]['linked']===1 && (float)$source[0]['average']===666.0 && $source[0]['recent'],'linked order counted once by source and currency');
+$db->query("UPDATE oc_order SET date_added=CURDATE()-INTERVAL 31 DAY WHERE order_id=45");
+$previous=$desk->listing(0,[],[5],$zone,['insights'=>1])['comparison']['overall'];
+verify(count(array_filter($previous,fn($r)=>!$r['recent'] && (float)$r['revenue']===666.0))===1,'previous complete period');
 if (!getenv('QO_SKIP_LOAD')) {
 	$db->query("INSERT INTO oc_order (order_id,store_id,currency_code)
 		SELECT 1000+a.n+10*b.n+100*c.n+1000*d.n+10000*e.n,88,IF(a.n<5,'USD','EUR')
