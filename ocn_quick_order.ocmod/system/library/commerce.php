@@ -27,8 +27,23 @@ final class Commerce {
 	}
 
 	// Part of the order transaction, in a fixed lock order across stores.
+	// OpenCart wraps the connection. A savepoint survives only inside a
+	// transaction. Never start or commit a caller's transaction to probe it.
+	private function inTransaction(): bool {
+		$name = 'ocn_qo_' . bin2hex(random_bytes(8));
+		$this->db->query("SAVEPOINT $name");
+		try {
+			$this->db->query("RELEASE SAVEPOINT $name");
+			return true;
+		} catch (\Throwable $e) {
+			// ER_SP_DOES_NOT_EXIST. Propagate permission and connection errors.
+			if ((int)$e->getCode() === 1305 || str_contains($e->getMessage(), 'Error No: 1305<')) return false;
+			throw $e;
+		}
+	}
+
 	public function reserve(int $order,array $lines): void {
-		if (!(int)$this->db->query('SELECT @@in_transaction AS active')->row['active']) throw new \LogicException('Stock requires an order transaction');
+		if (!$this->inTransaction()) throw new \LogicException('Stock requires an order transaction');
 		$items = [[],[]];
 		foreach ($lines as $line) {
 			$ids = [[$line['product_id'],$line['master_id'] ?? 0],array_column($line['option'],'product_option_value_id')];
@@ -58,7 +73,7 @@ final class Commerce {
 		if ($own) {
 			if (!$db->query("SELECT 1 FROM {$this->t}_hold WHERE $where LIMIT 1")->num_rows) return;
 			// Do not commit a caller's transaction from a nested order-history listener.
-			$own = !(int)$db->query('SELECT @@in_transaction AS active')->row['active'];
+			$own = !$this->inTransaction();
 		}
 		if ($own) $db->query('START TRANSACTION');
 		try {

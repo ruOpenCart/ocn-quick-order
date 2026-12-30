@@ -2,6 +2,8 @@
 use Opencart\System\Library\Extension\OcnQuickOrder\Commerce;
 $commerce = new Commerce($db,91);
 $lines = [['product_id'=>40,'quantity'=>10,'option'=>[['product_option_value_id'=>13]]]];
+try { $commerce->reserve(181,$lines); verify(false,'reservation without transaction'); }
+catch (LogicException) { verify($stock()===[10,10],'outside transaction leaves stock alone'); }
 $db->query('START TRANSACTION');
 $commerce->reserve(181,$lines);
 $db->query('COMMIT');
