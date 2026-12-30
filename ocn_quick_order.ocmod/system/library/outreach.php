@@ -104,7 +104,7 @@ final class Outreach {
 	private function signature(array $row,array $permit,array $sales,string $kind,int $slot): string {
 		$template = $kind==='payment' ? '' : ($sales['templates'][$slot] ?? '');
 		if ($kind!=='payment' && $template==='') throw new \DomainException();
-		return hash('sha256',serialize([$row,$permit['recipient'],$template,$kind==='step' ? [$sales['rules'],$sales['delays'],$sales['templates']] : []]));
+		return hash('sha256',serialize([$row,$permit['recipient'],$template,$kind==='step' ? array_merge([$sales['rules'],$sales['delays'],$sales['templates']],empty($sales['branches']) ? [] : [$sales['tree']]) : []]));
 	}
 
 	public function schedule(int $order,int $actor,array $sales,string $kind,int $slot,int $delay,string $once=''): void {

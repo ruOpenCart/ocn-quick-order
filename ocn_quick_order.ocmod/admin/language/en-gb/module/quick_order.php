@@ -591,3 +591,16 @@ $_['desk_duplicates'] = 'Phone matches in other accounts or guest orders. Review
 $_['desk_tags'] = 'Comma-separated tags';
 $_['desk_memo'] = 'Note for 90 days';
 $_['desk_read_only'] = 'Read only';
+
+$_['service_branches'] = 'Automation branches';
+
+$_['service_branch_help'] = 'Nodes 1–6. Forward only. Email requires enabled sequences, a template and consent. Branches replace linear rules when enabled.';
+$_['service_if_total'] = 'Minimum total';
+$_['service_if_event'] = 'Event';
+$_['service_yes_path'] = 'Yes';
+$_['service_no_path'] = 'No';
+$_['service_stop_path'] = 'End';
+$_['service_step_mail'] = 'Email';
+$_['service_pause_min'] = 'Email delay in minutes';
+$_['service_simulate'] = 'Simulate without saving';
+$_['service_bad_path'] = 'Check conditions and transitions';

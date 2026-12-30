@@ -44,3 +44,10 @@ catch (DomainException) { verify(true,'stale profile rejected'); }
 $db->query("UPDATE oc_ocn_quick_order_client SET updated=UTC_TIMESTAMP()-INTERVAL 91 DAY");
 $commerce->expire(17);
 verify(empty($commerce->client(181,[5],[])['memo']),'90 day profile retention');
+
+$nodes = [1=>['test'=>'created','yes'=>'2'],2=>['test'=>'total','amount'=>100,'yes'=>'mail1','no'=>'urgent','delay'=>30]];
+$graph = \Opencart\System\Library\Extension\OcnQuickOrder\Sales::tree($nodes);
+verify(\Opencart\System\Library\Extension\OcnQuickOrder\Sales::trace($graph,'created',100)===['path'=>['1 ✓','2 ✓'],'action'=>'mail1','delay'=>30],'trace path, threshold and delay');
+verify(\Opencart\System\Library\Extension\OcnQuickOrder\Sales::trace($graph,'created',99)['action']==='urgent' && \Opencart\System\Library\Extension\OcnQuickOrder\Sales::trace($graph,'done',100)['action']==='stop','alternate path and stop on closure');
+$nodes[2]['yes']='1';
+try { \Opencart\System\Library\Extension\OcnQuickOrder\Sales::tree($nodes); verify(false,'cycle'); } catch (InvalidArgumentException) { verify(true,'reject automation cycle'); }

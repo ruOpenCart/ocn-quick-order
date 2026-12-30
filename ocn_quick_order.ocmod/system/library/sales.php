@@ -3,7 +3,7 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 final class Sales {
 	public const KEY = 'module_quick_order_sales';
-	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute','delivery','reserve','waitlist','client'];
+	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute','delivery','reserve','waitlist','client','branches'];
 	public const REASONS = ['price','delivery','changed','other'];
 	public const CONDITIONS = ['total','product','category','time','outcome'];
 	public const EVENTS = ['created','open','later','missed','done','declined'];
@@ -67,7 +67,60 @@ final class Sales {
 			$data['delays'][] = $delay;
 		}
 		if ($data['chains'] && (!$data['automation'] || !$data['templates'])) throw new \InvalidArgumentException();
+		$data['tree'] = self::tree($raw['tree'] ?? []);
+		if ($data['branches']) {
+			if (!$data['automation'] || !$data['tree']) throw new \InvalidArgumentException();
+			foreach ($data['tree'] as $node) foreach (['yes','no'] as $side) {
+				$target = $node[$side];
+				if (str_starts_with($target,'mail') && (!$data['chains'] || empty($data['templates'][(int)substr($target,4)]))) throw new \InvalidArgumentException();
+			}
+		}
 		return $data;
+	}
+
+	public static function tree(mixed $input): array {
+		if (!is_array($input) || count($input)>6) throw new \InvalidArgumentException();
+		$tree = [];
+		foreach ($input as $id=>$node) {
+			if (!is_int($id) || $id<1 || $id>6 || !is_array($node)) throw new \InvalidArgumentException();
+			$type = $node['test'] ?? '';
+			if ($type==='') continue;
+			if (!in_array($type,['total',...self::EVENTS],true)) throw new \InvalidArgumentException();
+			$tree[$id] = ['test'=>$type,'amount'=>self::number($node['amount'] ?? 0),
+				'delay'=>self::number($node['delay'] ?? 0,43200)];
+			foreach (['yes','no'] as $side) {
+				$target = $node[$side] ?? 'stop';
+				if (!in_array($target,['stop','urgent','normal','mail0','mail1','mail2'],true)
+					&& (!is_string($target) || !preg_match('/^[1-6]$/D',$target) || (int)$target<=$id || empty($input[$target]['test']))) throw new \InvalidArgumentException();
+				$tree[$id][$side] = $target;
+			}
+		}
+		if ($tree && !isset($tree[1])) throw new \InvalidArgumentException();
+		return $tree;
+	}
+
+	// Pure evaluator. Only a validated, strictly forward graph may be traversed.
+	public static function trace(array $tree,string $event,float $total): array {
+		$path = [];
+		$action = 'stop';
+		$delay = 0;
+		if (!in_array($event,self::EVENTS,true) || $total<0 || !is_finite($total)) throw new \InvalidArgumentException();
+		if (!in_array($event,['done','declined'],true)) {
+			$id = 1;
+			while (isset($tree[$id])) {
+				if (count($path)>=6) throw new \InvalidArgumentException();
+				$node = $tree[$id];
+				$match = $node['test']==='total' ? $total>=$node['amount'] : $event===$node['test'];
+				$path[] = $id.($match ? ' ✓' : ' ×');
+				$action = $node[$match ? 'yes' : 'no'];
+				if (!ctype_digit($action)) {
+					if (str_starts_with($action,'mail')) $delay = $node['delay'];
+					break;
+				}
+				$id = (int)$action;
+			}
+		}
+		return compact('path','action','delay');
 	}
 
 	private static function number(mixed $input,int $max = 999999999): int {
@@ -194,6 +247,23 @@ final class Sales {
 		if (empty($sales['automation'])) return;
 		$p = DB_PREFIX;
 		$key = "store_id=$store AND order_id=$order";
+		if (!empty($sales['branches'])) {
+			$row = $db->query("SELECT total FROM `{$p}order` WHERE $key")->row;
+			if (!$row) return;
+			$run = self::trace($sales['tree'],$event,(float)$row['total']);
+			$action = $run['action'];
+			if ($action==='stop') return;
+			if (str_starts_with($action,'mail')) {
+				$slot = (int)substr($action,4);
+				try {
+					(new Outreach($db,$store))->schedule($order,0,$sales,'step',$slot,$run['delay'],"branch:$slot");
+				} catch (\DomainException) {
+					// An ineligible recipient must not block order creation.
+				}
+				return;
+			}
+			$sales['rules'] = [['type'=>'outcome','value'=>$event,'action'=>$action]];
+		}
 		foreach ($sales['rules'] as $rule) {
 			$v = $rule['value'];
 			$match = match ($rule['type']) {

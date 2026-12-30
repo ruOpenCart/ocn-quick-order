@@ -937,6 +937,21 @@
       dirtyLabel.hidden = saved === snapshot()
     })
   }
+  const tree = form.querySelector('[data-tree]')
+  tree?.querySelector('[data-run]').addEventListener('click', async event => {
+    const output = tree.querySelector('output')
+    const url = new URL(location.href)
+    url.searchParams.set('route', 'extension/ocn_quick_order/module/quick_order.simulate')
+    const body = new URLSearchParams({event:tree.querySelector('[data-event]').value, sum:tree.querySelector('[data-sum]').value})
+    for (const input of tree.querySelectorAll('[name]')) body.set(input.name, input.value)
+    try {
+      const reply = await fetch(url, {method:'POST', body, mode:'same-origin', redirect:'error'})
+      const run = await reply.json()
+      if (!reply.ok || run.error) throw Error()
+      const label = [...tree.querySelectorAll('option')].find(o => o.value === run.action)
+      output.textContent = [...run.path, label?.textContent || run.action, '+' + run.delay + ' min'].join(' → ')
+    } catch { output.textContent = event.target.dataset.run }
+  })
   const extended = [...form.querySelectorAll('[data-variants] input, [data-variants] textarea, [data-variants] select, [data-flow]')]
   for (const box of form.querySelectorAll('[data-variants]')) {
     const update = () => {

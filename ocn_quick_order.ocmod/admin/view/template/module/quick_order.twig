@@ -233,10 +233,37 @@
             <fieldset class="quick_order-extra">
               <legend>{{ sales_title }}</legend>
               <div class="row g-2">
-                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute','delivery','reserve','waitlist','client'] %}
+                {% for feature in ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention','response','redistribute','delivery','reserve','waitlist','client','branches'] %}
                   <div class="col-md-6"><label class="form-check form-switch"><input class="form-check-input" data-flow type="checkbox" name="{{ prefix }}[{{ feature }}]" {% if sales[feature] %}checked{% endif %}/> {{ _context['sales_' ~ feature]|default(_context['service_' ~ feature]) }}</label></div>
                 {% endfor %}
               </div>
+              <details data-tree>
+                <summary>{{ service_branches }}</summary>
+                <p>{{ service_branch_help }}</p>
+                {% set events = {'created':desk_new,'open':text_call_open,'later':text_call_later,'missed':text_call_missed,'done':text_call_done,'declined':text_call_declined} %}
+                {% set targets = {'stop':service_stop_path,'urgent':desk_urgent,'normal':desk_normal,'mail0':service_step_mail ~ ' 1','mail1':service_step_mail ~ ' 2','mail2':service_step_mail ~ ' 3'} %}
+                {% for i in 1..6 %}
+                  {% set n = sales.tree[i] %}
+                  {% set base = prefix ~ '[tree][' ~ i ~ ']' %}
+                  <fieldset class="row g-2 mb-3"><legend class="fs-6">#{{ i }}</legend>
+                    <label class="col-md-3">{{ service_if_event }}<select class="form-select" data-flow name="{{ base }}[test]"><option value="">—</option>
+                      {% for key,title in {'total':service_if_total}|merge(events) %}<option value="{{ key }}"{% if n.test==key %} selected{% endif %}>{{ title|default(key) }}</option>{% endfor %}
+                    </select></label>
+                    <label class="col-md-2">{{ service_if_total }}<input class="form-control" data-flow name="{{ base }}[amount]" type="number" min="0" max="999999999" value="{{ n.amount|default(0) }}"/></label>
+                    {% for side in ['yes','no'] %}
+                      <label class="col-md-2">{{ side=='yes' ? service_yes_path : service_no_path }}<select class="form-select" data-flow name="{{ base }}[{{ side }}]">
+                        {% for key,title in targets %}<option value="{{ key }}"{% if n[side]==key %} selected{% endif %}>{{ title|default(key) }}</option>{% endfor %}
+                        {% if i<6 %}{% for next in (i+1)..6 %}<option value="{{ next }}"{% if n[side]==next %} selected{% endif %}>→ #{{ next }}</option>{% endfor %}{% endif %}
+                      </select></label>
+                    {% endfor %}
+                    <label class="col-md-3">{{ service_pause_min }}<input class="form-control" data-flow name="{{ base }}[delay]" type="number" min="0" max="43200" value="{{ n.delay|default(0) }}"/></label>
+                  </fieldset>
+                {% endfor %}
+                <label>{{ service_if_event }}<select class="form-select" data-event>{% for key,title in events %}<option value="{{ key }}">{{ title|default(key) }}</option>{% endfor %}</select></label>
+                <label>{{ text_total|default(service_if_total) }}<input class="form-control" data-sum type="number" min="0" step="any" value="0"/></label>
+                <button class="btn btn-outline-primary" type="button" data-run="{{ service_bad_path|e }}">{{ service_simulate }}</button>
+                <output class="d-block" aria-live="polite"></output>
+              </details>
               <p class="form-text">{{ service_help }}</p>
               <label>{{ service_response_minutes }}<input class="form-control" data-flow type="number" min="1" max="10080" required name="{{ prefix }}[response_minutes]" value="{{ sales.response_minutes }}"/></label>
               <p class="form-text">{{ service_response_help }}</p>

@@ -412,6 +412,18 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$this->response->setOutput(json_encode($reply,JSON_INVALID_UTF8_SUBSTITUTE));
 	}
 
+	public function simulate(): void {
+		if (!$this->allowed(true)) return;
+		try {
+			$post = $this->request->post;
+			if (!$this->user->hasPermission('access','sale/order') || !is_numeric($post['sum'] ?? '')) throw new \InvalidArgumentException();
+			$json = Sales::trace(Sales::tree($post[Sales::KEY]['tree'] ?? []),$post['event'],(float)$post['sum']);
+		} catch (\Throwable) {
+			$json = ['error'=>true];
+		}
+		$this->response->setOutput(json_encode($json));
+	}
+
 	public function work(): void {
 		if (!$this->allowed(true)) return;
 		try {
@@ -758,6 +770,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 						}
 					}
 					$sales = Sales::settings($draftSales);
+					if (($sales['branches'] || $sales['chains'] || $sales['waitlist']) && !$this->user->hasPermission('modify','marketing/contact')
+						&& $sales !== $baseFlow['sales']) throw new \InvalidArgumentException();
 					if ($sales['redistribute'] && (!$flow['assign'] || count(array_unique($flow['pool'])) < 2)) throw new \InvalidArgumentException();
 					if ($sales['sequence'] && !isset(Workflow::managers($this->db)[$sales['supervisor']])) throw new \InvalidArgumentException();
 					if ($sales['shifts']) {
