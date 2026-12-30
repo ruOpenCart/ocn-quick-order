@@ -11,7 +11,7 @@ require $argv[1].'/system/storage/vendor/autoload.php';
 $root = $argv[2];
 $lang = $argv[3];
 require "$root/admin/language/$lang/module/quick_order.php";
-$sales = array_fill_keys(['profile','message','confirm','report','monitor','checkout','editor','inline','dashboard','outbound','payment','mailbox','chains','retention','insights'],1);
+$sales = array_fill_keys(['client','profile','message','confirm','report','monitor','checkout','editor','inline','dashboard','outbound','payment','mailbox','chains','retention','insights'],1);
 $sales['templates'] = [$lang==='ru-ru' ? 'Здравствуйте! Подтвердите заказ № {order}.' : 'Please confirm order #{order}.'];
 $_['button_save'] = $lang==='ru-ru' ? 'Сохранить' : 'Save';
 $_['button_cancel'] = $lang==='ru-ru' ? 'Отмена' : 'Cancel';
@@ -54,6 +54,8 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
     if(url.hostname!=='store.invalid') return r.abort()
     if(url.pathname==='/calls') return r.fulfill({json:{current:{
       payment_status:'Processing',dispatches:[{id:1,kind:'note',state:'queued',available:'2030-01-01'}],in_checkout:true,editable:true,snapshot,order_total:'30 USD',lines:[{name:'Demo',quantity:2,price:'15 USD',options:['Size — <XL>']}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[{action:'edited',actor:1,previous:'#40 × 1',updated:'#40 × 2',created:'2030-01-01'}],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
+      client:{person:2,count:2,tags:'Demo',memo:'Example',matches:[41],revision:1,
+        history:[{order_id:42,date_added:'2026-12-28',amount:30,currency_code:'USD'}]},
       related:[{order_id:41,date_added:'2026-12-28',outcome:'open'}]},managers:{1:'Demo'}}})
     if(url.pathname.endsWith('.js')){
      const side=url.pathname.endsWith('desk.js')?'admin':'catalog'
@@ -82,9 +84,15 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
      await page.waitForTimeout(300)
      await page.screenshot({path:process.argv[4]})
    }
-   await page.click('[data-edit="42"]')
+   const trigger = page.locator(lang === 'en-gb' ? '[data-card-edit="42"]' : '[data-edit="42"]')
+   assert(await trigger.isVisible())
+   await trigger.focus()
+   await page.keyboard.press('Enter')
    await page.waitForSelector('dialog[open]')
    for(const details of await page.locator('dialog details').all()) await details.locator('summary').click()
+   assert.equal(await page.inputValue('[data-memo]'),'Example')
+   assert((await page.innerText('[data-matches]')).includes('#41'))
+   assert.equal(await page.locator('[data-history] li').count(),1)
    assert.equal(await page.locator('[data-related] a').getAttribute('href'),'/order?id=41')
    assert(await page.isVisible('[data-in-checkout]'))
    assert.match(await page.innerText('[data-in-checkout]'),/Оформление не завершено|Checkout incomplete/)

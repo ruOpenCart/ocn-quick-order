@@ -52,7 +52,7 @@ $_['text_quick_total'] = 'Total';
 $_['text_customer_subject'] = '{store} — Quick order #{order_id} received';
 $_['text_customer_body'] = '{store} received your quick order #{order_id}. A manager will contact you to confirm the details. This message does not confirm payment. If you did not place this order, you can ignore this email.';
 $_['text_manager_subject'] = '{store} — Quick order #{order_id}';
-$_['text_manager_body'] = "Quick order #{order_id}\n{name} · {telephone} · {email}\nCall time — {callback_time}\n\n{product} × {quantity}\n{options}\nTotal before delivery — {total}\nComment — {comment}\n\nConfirm delivery and payment with the customer.\n{link}";
+$_['text_manager_body'] = "Quick order #{order_id}\n{name} · {telephone} · {email}\nCall time — {callback_time}\n\n{product} × {quantity}\n{options}\nRequest total — {total}\nComment — {comment}\n\nConfirm delivery and payment with the customer.\n{link}";
 $_['text_choose_slot'] = 'Choose a callback time';
 $_['text_slot_help'] = 'Store time. We will try to call during your preferred interval.';
 $_['error_slot'] = 'This time is unavailable. Choose another interval or refresh the page.';
@@ -103,3 +103,6 @@ $_['qo_hint'] = 'Choose available methods. Payment is separate. If no options ap
 $_['qo_wait'] = 'I agree to one restock email within 30 days';
 $_['qo_stop'] = 'Cancel restock alert';
 $_['qo_ok'] = 'Alert settings saved';
+
+$_['qo_grand'] = 'Request total';
+$_['qo_delivery_note'] = 'A manager will call to confirm. Delivery is included only when a rate is selected.';

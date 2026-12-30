@@ -15,6 +15,13 @@ require dirname(__DIR__, 2) . '/privacy/ocn_privacy.ocmod/catalog/model/other/co
 require dirname(__DIR__, 2) . '/updater/ocn_updater.ocmod/system/library/schema.php';
 $db = new Opencart\System\Library\DB('mysqli', '127.0.0.1', 'root', (string)getenv('QO_TEST_PASSWORD'), 'qo_protection_test', $argv[3]);
 if ($db->query('SHOW TABLES')->num_rows) throw new RuntimeException('Expected empty qo_protection_test');
+if (getenv('QO_PREVIOUS_PACKAGE')) {
+	// Run both versions in separate PHP processes to avoid reusing loaded classes.
+	foreach (['seed','upgrade','rollback'] as $mode) {
+		$job = proc_open([PHP_BINARY,__DIR__.'/upgrade.php',$core,$argv[3],$mode],[],$pipes);
+		verify(proc_close($job)===0,"1.22 to 1.23 workflow $mode");
+	}
+}
 $r->set('db', $db);
 $editor = new Editor($r);
 $meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);

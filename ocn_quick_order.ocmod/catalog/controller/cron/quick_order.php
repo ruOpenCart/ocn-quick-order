@@ -19,7 +19,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			try {
 				$settings = $model->getSetting('module_quick_order',$store);
 				$commerce = new Commerce($this->db,$store);
-				$commerce->expire((int)($settings['module_quick_order_order_status_id'] ?? 0));
+				if ($this->db->query("SHOW TABLES LIKE '".DB_PREFIX."ocn_quick_order_hold'")->num_rows) {
+					$commerce->expire((int)($settings['module_quick_order_order_status_id'] ?? 0));
+				}
 				if (empty($settings['module_quick_order_status'])) continue;
 				$flow = Workflow::read($settings);
 				$flow['callback'] = (int)($settings['module_quick_order_order_status_id'] ?? 0);
@@ -28,8 +30,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				try {
 					$shop = $store ? ($this->db->query("SELECT url FROM ".DB_PREFIX."store WHERE store_id=$store")->row['url'] ?? '') : ($config['config_url'] ?? HTTP_SERVER);
 					$shop = rtrim($shop,'/');
-					if ($sales['waitlist']) $commerce->notify(function($product,$email) use ($config,$shop) {
-						return (new Manager($this->registry))->restock($email,$shop.'/index.php?route=product/product&product_id='.$product,$config);
+					if ($sales['waitlist'] && Manager::validUrl($shop.'/index.php')) $commerce->notify(function($product,$email) use ($config,$shop) {
+						return (new Manager($this->registry))->restock($email,$shop.'/index.php',$product,$config);
 					});
 					$outreach = new \Opencart\System\Library\Extension\OcnQuickOrder\Outreach($this->db,$store);
 					$outreach->run($sales,function($order,$email,$text,$purpose,$token) use ($shop,$config) {

@@ -28,6 +28,7 @@ final class Commerce {
 
 	// Part of the order transaction, in a fixed lock order across stores.
 	public function reserve(int $order,array $lines): void {
+		if (!(int)$this->db->query('SELECT @@in_transaction AS active')->row['active']) throw new \LogicException('Stock requires an order transaction');
 		$items = [[],[]];
 		foreach ($lines as $line) {
 			$ids = [[$line['product_id'],$line['master_id'] ?? 0],array_column($line['option'],'product_option_value_id')];
@@ -54,6 +55,11 @@ final class Commerce {
 	public function release(int $order,bool $own=true): void {
 		$db = $this->db;
 		$where = "store_id=$this->store AND order_id=$order";
+		if ($own) {
+			if (!$db->query("SELECT 1 FROM {$this->t}_hold WHERE $where LIMIT 1")->num_rows) return;
+			// Do not commit a caller's transaction from a nested order-history listener.
+			$own = !(int)$db->query('SELECT @@in_transaction AS active')->row['active'];
+		}
 		if ($own) $db->query('START TRANSACTION');
 		try {
 			foreach ($db->query("SELECT * FROM {$this->t}_hold WHERE $where ORDER BY variant,item FOR UPDATE")->rows as $row) {
@@ -96,8 +102,11 @@ final class Commerce {
 				|| !ctype_digit($post['client_rev'] ?? '') || (string)$person!==($post['person'] ?? '')) throw new \DomainException();
 			$rev = (int)$post['client_rev'];
 			$set = "memo='".$db->escape($memo)."',tags='".$db->escape($tags)."',updated=UTC_TIMESTAMP()";
-			if ($rev) $db->query("UPDATE $t SET $set,revision=revision+1 WHERE $key AND revision=$rev");
-			else $db->query("INSERT INTO $t SET store_id=$store,person=$person,revision=1,$set");
+			if ($rev) $db->query("UPDATE $t SET $set,revision=revision+1 WHERE $key AND revision=$rev AND updated>UTC_TIMESTAMP()-INTERVAL 90 DAY");
+			else {
+				$db->query("DELETE FROM $t WHERE $key AND updated<=UTC_TIMESTAMP()-INTERVAL 90 DAY");
+				$db->query("INSERT INTO $t SET store_id=$store,person=$person,revision=1,$set");
+			}
 			if ($db->countAffected()!==1) throw new \DomainException();
 		}
 		$card = $db->query("SELECT memo,tags,revision FROM $t WHERE $key AND updated>UTC_TIMESTAMP()-INTERVAL 90 DAY")->row;
@@ -113,6 +122,7 @@ final class Commerce {
 	}
 
 	public function expire(int $status): void {
+		$this->db->query("DELETE FROM {$this->t}_wait WHERE store_id=$this->store AND created<=UTC_TIMESTAMP()-INTERVAL 30 DAY");
 		$this->db->query("DELETE FROM {$this->t}_client WHERE store_id=$this->store AND updated<=UTC_TIMESTAMP()-INTERVAL 90 DAY");
 		$o = DB_PREFIX.'order';
 		foreach ($this->db->query("SELECT DISTINCT h.order_id FROM {$this->t}_hold h LEFT JOIN `$o` o USING(store_id,order_id)
@@ -137,10 +147,9 @@ final class Commerce {
 	public function notify(callable $send): void {
 		$p = DB_PREFIX;
 		$t = $this->t.'_wait';
-		$this->db->query("DELETE FROM $t WHERE store_id=$this->store AND created<=UTC_TIMESTAMP()-INTERVAL 30 DAY");
 		$from = "$t w JOIN {$p}customer c USING(customer_id) JOIN {$p}product p USING(product_id)
 			JOIN {$p}product_to_store s ON s.product_id=p.product_id AND s.store_id=w.store_id";
-		$ready = "w.store_id=$this->store AND w.state='waiting' AND c.status=1 AND w.recipient=SHA2(c.email,256)
+		$ready = "w.store_id=$this->store AND w.state='waiting' AND w.created>UTC_TIMESTAMP()-INTERVAL 30 DAY AND c.status=1 AND w.recipient=SHA2(c.email,256)
 			AND p.status=1 AND p.date_available<=NOW() AND p.quantity>=GREATEST(p.minimum,1)
 			AND NOT EXISTS(SELECT 1 FROM {$p}product_option a WHERE a.product_id=p.product_id AND a.required=1
 			AND EXISTS(SELECT 1 FROM {$p}product_option_value v WHERE v.product_option_id=a.product_option_id)

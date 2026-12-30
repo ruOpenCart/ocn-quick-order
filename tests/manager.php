@@ -104,6 +104,10 @@ namespace {
 	foreach (['module_quick_order_status'=>1,'total_sub_total_status'=>1,'total_total_status'=>1,'config_encryption'=>'test',
 		'config_email'=>'shop@example.test','config_name'=>'Shop','config_mail_engine'=>'Capture'] as $key=>$value) $config->set($key, $value);
 	$model = new QuickOrder($r);
+	if (($argv[2] ?? '')==='--delivery') {
+		require __DIR__.'/delivery.php';
+		exit;
+	}
 	if (isset($argv[2]) && $argv[2] === '--protection') {
 		require __DIR__ . '/protection.php';
 		exit;
@@ -121,6 +125,11 @@ namespace {
 		return Capture::$messages;
 	}
 	verify(!submitTest(), 'old settings keep notifications disabled');
+	$restock = new \Opencart\System\Library\Extension\OcnQuickOrder\Manager($r);
+	verify(!$restock->restock('buyer@example.test','https://shop.example.test/index.php?token=hidden',40,[]),'restock rejects query parameters from store URL');
+	verify($restock->restock('buyer@example.test','https://shop.example.test/index.php',40,[]) &&
+		str_contains(Capture::$messages[0]['text'],'https://shop.example.test/index.php?route=product/product&product_id=40'),'captured restock contains direct product link');
+	Capture::$messages = Capture::$events = [];
 	$s->receipt = [];
 	$s->settings['module_quick_order_fields'] = \Opencart\System\Library\Extension\OcnQuickOrder\Fields::defaults();
 	$s->settings['module_quick_order_fields']['callback_time'] = ['enabled'=>1, 'required'=>1, 'sort_order'=>30];

@@ -30,7 +30,11 @@ class Service extends \Opencart\System\Engine\Controller {
 		$store = (int)$this->config->get('config_store_id');
 		if ($dest && $output && (int)($args[1] ?? 0)!==(int)$this->config->get('module_quick_order_order_status_id')
 			&& !empty($this->config->get('module_quick_order_sales')['reserve'])) {
-			(new Commerce($this->db,$store))->release($dest);
+			try {
+				(new Commerce($this->db,$store))->release($dest);
+			} catch (\Throwable) {
+				$this->log->write("Quick Order: stock release pending for #$dest, store #$store");
+			}
 		}
 		if (!$this->config->get('module_quick_order_status') || !$dest || !$output || empty($args[1]) || (int)$args[1]===(int)$this->config->get('config_void_status_id')) return;
 		try {

@@ -88,3 +88,13 @@ verify(count($sent)===4 && $queue->history(71)[0]['state']==='unknown','no retry
 
 Workflow::install($db);
 verify($queue->permissions(7)['marketing']==0 && $queue->history(71)[0]['state']==='unknown','repeat setup preserves email preferences and dispatches');
+
+$reset();
+$branch = ['branches'=>1,'tree'=>Sales::tree([1=>['test'=>'missed','yes'=>'mail0','delay'=>15]])]+$chain;
+Sales::apply($db,0,71,$branch,'missed',$now);
+Sales::apply($db,0,71,$branch,'missed',$now);
+verify(count($steps())===1,'automation branch queues exactly once');
+$queue->consent(7,71,false,false);
+$due(0);
+$queue->run($branch,$send);
+verify(!$steps() && count($sent)===4,'withdrawal stops queued branch');

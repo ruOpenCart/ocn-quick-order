@@ -5,7 +5,7 @@ class Order extends \Opencart\System\Engine\Controller {
 	public function menu(string &$route, array &$data): void {
 		$module = 'extension/ocn_quick_order/module/quick_order';
 		if (empty($this->session->data['user_token']) || !$this->user->hasPermission('access', $module)
-			|| !$this->user->hasPermission('modify', $module) || !$this->user->hasPermission('access', 'sale/order')) return;
+			|| !$this->user->hasPermission('access', 'sale/order')) return;
 		$this->load->language($module, 'qo_desk');
 		$data['menus'][] = ['id'=>'menu-quick-orders', 'icon'=>'fa-solid fa-headset', 'children'=>[],
 			'name'=>$this->language->get('qo_desk_text_desk'),

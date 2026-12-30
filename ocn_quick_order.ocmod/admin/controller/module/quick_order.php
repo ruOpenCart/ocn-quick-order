@@ -177,7 +177,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$data['flow'] = Workflow::read($settings);
 		$data['pool'] = ($this->user->hasPermission('access', 'sale/order') && $this->user->hasPermission('modify', self::ROUTE)) ? Workflow::managers($this->db) : [];
 		$data['probe'] = $this->url->link(self::ROUTE . '.probe', $query, true);
-		$data['desk'] = ($this->user->hasPermission('access', 'sale/order') && $this->user->hasPermission('modify', self::ROUTE)) ? $this->url->link(self::ROUTE . '.desk', $query, true) : '';
+		$data['desk'] = $this->user->hasPermission('access', 'sale/order') ? $this->url->link(self::ROUTE . '.desk', $query, true) : '';
 		$data['custom_fields'] = Fields::custom($settings) ?? Fields::custom([]);
 		$data['fields'] = Fields::read($settings) ?? Fields::defaults();
 		$data['protection'] = Protection::read($settings) ?? Protection::DEFAULTS;
@@ -326,6 +326,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 					}
 				}
 			}
+			$data['no_export'] = !$this->user->hasPermission('modify','report/report') || !$this->user->hasPermission('access','report/report');
 			$data['readonly'] = !$this->user->hasPermission('modify',self::ROUTE);
 			$data['no_mail'] = $data['readonly'] || !$this->user->hasPermission('modify','marketing/contact') || !$this->user->hasPermission('modify','sale/order');
 			$data['can_edit_order'] = !$data['readonly'] && ($sales['editor'] || $sales['inline']) && $this->user->hasPermission('modify','sale/order');
@@ -398,6 +399,14 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				$table = DB_PREFIX . 'ocn_quick_order_job';
 				foreach ($this->db->query("SELECT channel,state,COUNT(*) AS n FROM $table WHERE store_id=$id GROUP BY channel,state ORDER BY channel,state")->rows as $job) {
 					$lines[] = $job['channel'] . ' · ' . $this->language->get('job_' . $job['state']) . ' · ' . $job['n'];
+				}
+				foreach (['hold'=>'reserve','wait'=>'waitlist','dispatch'=>'chains'] as $suffix=>$label) {
+					$source = DB_PREFIX.'ocn_quick_order_'.$suffix;
+					$count = $suffix==='hold' ? 'COUNT(DISTINCT order_id)' : 'COUNT(*)';
+					$state = $suffix==='hold' ? "'active'" : 'state';
+					foreach ($this->db->query("SELECT $state AS stage,$count AS n FROM $source WHERE store_id=$id GROUP BY stage")->rows as $stat) {
+						$lines[] = $this->language->get('service_'.$label).' · '.$stat['stage'].' · '.$stat['n'];
+					}
 				}
 				$reply = ['success'=>implode("\n",$lines)];
 			} else {

@@ -55,7 +55,7 @@
         <button class="btn btn-outline-primary" data-view="board" aria-pressed="false">{{ desk_board }}</button>
       </div>
       <div class="ms-auto d-flex flex-wrap gap-2" title="{{ desk_limit|e }}">
-        <select data-filters class="form-select w-auto" aria-label="{{ desk_filters|e }}"><option value="">{{ desk_filters }}</option></select>
+        <select data-filters class="form-select w-auto mw-100" aria-label="{{ desk_filters|e }}"><option value="">{{ desk_filters }}</option></select>
         <button class="btn btn-light" data-preset>{{ desk_preset }}</button>
         <button class="btn btn-light" data-remove disabled>{{ desk_remove }}</button>
       </div>
@@ -92,7 +92,7 @@
       <nav class="d-flex gap-3 mb-3">{% if page > 1 %}<a href="{{ previous }}">{{ button_journal_prev }}</a>{% endif %}{{ page }} / {{ pages }}{% if page < pages %}<a href="{{ next }}">{{ button_journal_next }}</a>{% endif %}</nav>
     </section>
     <form data-batch class="card p-3 mb-3">
-      <div class="table-responsive">
+      <div class="table-responsive" tabindex="0" role="region" aria-label="{{ text_desk|e }}">
         <table class="table table-hover align-middle">
           <thead><tr><th><input type="checkbox" class="form-check-input" data-all aria-label="{{ desk_select|e }}"/></th>
             <th>{{ desk_order }}</th><th>{{ desk_total }}</th><th>{{ text_call_owner }}</th><th>{{ text_call_result }}</th><th>{{ text_call_date }} · {{ zone|e }}</th><th></th></tr></thead>
@@ -131,7 +131,7 @@
     <section class="card p-3 mb-3">
       <h2>{{ desk_sales }}</h2>
       <p>{{ help_sales }}</p>
-      {% if sales.dashboard %}<button class="btn btn-outline-primary mb-2 align-self-start" type="button" data-export="staff">{{ service_staff }}</button>{% endif %}
+      {% if sales.dashboard and not no_export %}<button class="btn btn-outline-primary mb-2 align-self-start" type="button" data-export="staff">{{ service_staff }}</button>{% endif %}
       <div class="table-responsive"><table class="table" data-report="staff">
         <thead><tr><th>{{ text_call_owner }}</th><th>{{ desk_count }}</th><th>{{ desk_paid }}</th><th>{{ desk_share }}</th><th>{{ desk_revenue }}</th><th>{{ desk_minutes }}</th>
           {% if sales.report %}{% for key in ['assigned','handled','contact','confirmed','finished','declined'] %}<th>{{ _context['sales_' ~ key] }}</th>{% endfor %}{% endif %}</tr></thead>
@@ -169,7 +169,7 @@
       <section class="card card-body mb-3">
         <h2>{{ service_trend }}</h2>
         <p>{{ service_trend_help }}</p>
-        <div><button type="button" class="btn btn-outline-primary mb-2" data-export="daily">{{ service_daily }}</button></div>
+        {% if not no_export %}<div><button type="button" class="btn btn-outline-primary mb-2" data-export="daily">{{ service_daily }}</button></div>{% endif %}
         <div class="table-responsive"><table class="table" data-report="daily">
           <thead><tr><th>{{ service_day }}</th><th>{{ desk_count }}</th><th>{{ desk_paid }}</th><th>{{ desk_share }}</th><th>{{ desk_revenue }}</th><th>{{ desk_minutes }}</th></tr></thead>
           <tbody>{% for stat in trend %}<tr>
@@ -299,7 +299,7 @@
         </select></label>{% endif %}
         <label class="d-block mb-2">{{ text_call_date }} · {{ zone|e }}<input class="form-control" name="due" type="datetime-local"/></label>
         <label class="d-block mb-2">{{ text_call_note }}<textarea class="form-control" name="note" maxlength="1000" rows="4"></textarea></label>
-        <button class="btn btn-primary">{{ button_save }}</button>
+        <button type="submit" class="btn btn-primary">{{ button_save }}</button>
         <button type="button" class="btn btn-light" data-close>{{ button_cancel }}</button>
       </form>
     </dialog>

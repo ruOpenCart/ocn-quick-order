@@ -199,7 +199,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			'layout' => Appearance::layout($context['settings']) ?? Appearance::layout([]),
 			'appearance' => Appearance::read($context['settings']) ?? Appearance::read([]),
 			'appearance_locale' => $context['code'],
-			'countries' => !empty($context['settings'][Workflow::KEY]) || !empty($context['settings']['module_quick_order_sales']) ? $this->countries($context) : [],
+			'countries' => $this->countries($context),
 			'flow' => Workflow::read($context['settings']),
 			'fields' => $fields
 		];
@@ -607,7 +607,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 			$quote['delivery'] = $delivery;
 			$quote['preview']['methods'] = compact('zones','shipping','payment');
 			$quote['preview']['signature'] = $this->sign([$quote['preview']['signature'],$delivery,$quote['totals']]);
-			$quote['preview']['total'] = $this->currency->format($quote['total'],$context['currency']['code']);
+			$quote['preview']['total'] = html_entity_decode($this->currency->format($quote['total'],$context['currency']['code']),ENT_QUOTES,'UTF-8');
 			return $quote;
 		} finally {
 			$this->registry->set('cart',$old[0]);
@@ -792,7 +792,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 				$this->db->query("INSERT INTO $table (request_key,store_id,product_id,information_id,ip_hash,phone_hash,date_added)
 					VALUES ('$key',$store,$id,$info,'$ip','$phone',NOW())");
 				$orderId = $this->createOrder($context, $quote, htmlspecialchars($name, ENT_COMPAT, 'UTF-8'), $telephone, $values);
-				if (!empty($context['settings']['module_quick_order_sales']['reserve'])) {
+				if (Workflow::read($context['settings'])['sales']['reserve']) {
 					(new Commerce($this->db,$store))->reserve($orderId,$quote['lines'] ?? [$quote['line']]);
 				}
 				$this->db->query("UPDATE $table SET order_id=$orderId WHERE request_key='$key' AND store_id=$store");

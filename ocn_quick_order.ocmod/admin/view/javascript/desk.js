@@ -10,13 +10,16 @@
   if (labels.noMail === '1') desk.querySelectorAll('[data-dispatch]').forEach(el => el.disabled = true)
   if (labels.readonly === '1') {
     desk.querySelectorAll('[data-batch] input,[data-batch] select,[data-batch] button[type=submit],dialog input,dialog textarea,dialog select,dialog button[type=submit]').forEach(el => el.disabled = true)
-    batch.querySelector('[data-all]').disabled = true
+    desk.querySelectorAll('[data-issue],[data-again],[data-recover],[data-sync],[data-flag],[data-move],button[data-all]').forEach(el => el.disabled = true)
+    desk.querySelectorAll('[data-ticket]').forEach(el => el.draggable = false)
   }
   let busy = false
   let revision, order
 
   async function request(url, data, done) {
     if (busy) return
+    if (labels.readonly === '1' && (url !== labels.calls || [...data.keys()].some(key => !['order','desk','page','phone'].includes(key)))) return
+    if (labels.noMail === '1' && data.has('dispatch')) return
     busy = true
     const alert = (dialog.open ? dialog : desk).querySelector('[role=alert]')
     alert.hidden = true
@@ -44,7 +47,7 @@
   const refresh = () => location.reload()
   const sync = () => {
     if (form.elements.reason) form.querySelector('[data-reason]').hidden = form.elements.outcome.value !== 'declined'
-    form.elements.due.disabled = ['done','declined'].includes(form.elements.outcome.value)
+    form.elements.due.disabled = labels.readonly === '1' || ['done','declined'].includes(form.elements.outcome.value)
     form.elements.due.required = form.elements.outcome.value === 'later'
   }
   form.elements.outcome.addEventListener('change', sync)
@@ -306,7 +309,8 @@
     view(btn.dataset.view)
     try { localStorage.setItem(key + '-view', btn.dataset.view) } catch {}
   }
-  try { view(localStorage.getItem(key + '-view') || 'table') } catch { view('table') }
+  const initialView = window.matchMedia('(max-width: 575px)').matches ? 'board' : 'table'
+  try { view(localStorage.getItem(key + '-view') || initialView) } catch { view(initialView) }
   const filters = desk.querySelector('form[method=get]')
   const saved = desk.querySelector('[data-filters]')
   const remove = desk.querySelector('[data-remove]')
@@ -346,6 +350,7 @@
   }
   let dragging
   function move(card, action) {
+    if (labels.readonly === '1') return
     const id = card.dataset.ticket
     if (!action || action === card.closest('[data-lane]').dataset.lane) return
     if (action === 'later') return edit(id, true)
@@ -390,7 +395,7 @@
     const count = checks.filter(input => input.checked).length
     all.checked = count > 0 && count === checks.length
     all.indeterminate = count > 0 && !all.checked
-    batch.elements.owner.disabled = batch.elements.action.value !== 'owner'
+    batch.elements.owner.disabled = labels.readonly === '1' || batch.elements.action.value !== 'owner'
     batch.querySelector('button:not([type])').disabled = !count
   }
   batch.onsubmit = event => {

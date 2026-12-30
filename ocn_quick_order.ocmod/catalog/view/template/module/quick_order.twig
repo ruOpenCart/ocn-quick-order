@@ -48,7 +48,7 @@
           <button type="button" class="btn btn-outline-secondary" data-qo-step="1" aria-label="{{ entry_quantity }} +1" aria-controls="input-qo-quantity"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
         </div>
         <div class="ocn-quick-order-total" aria-live="polite" aria-atomic="true">
-          <small>{{ text_total }}</small>
+          <small>{{ countries ? qo_grand : text_total }}</small>
           <strong data-qo-total></strong>
           <small data-qo-unit hidden>{{ text_price }} <span></span></small>
         </div>
@@ -129,7 +129,7 @@
       </label>
       <div id="error-qo-agree" class="invalid-feedback"></div>
     </div>
-    <p class="ocn-quick-order-note"><i class="fa-solid fa-phone" aria-hidden="true"></i> <span>{{ text_manager }}</span></p>
+    <p class="ocn-quick-order-note"><i class="fa-solid fa-phone" aria-hidden="true"></i> <span>{{ countries ? qo_delivery_note : text_manager }}</span></p>
     {% if flow.steps %}
       <button type="button" class="btn btn-primary" data-next>{{ step_next }}</button>
       <button type="button" class="btn btn-light" data-back hidden>{{ step_back }}</button>

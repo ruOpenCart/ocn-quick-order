@@ -10,10 +10,16 @@ $db->query('START TRANSACTION');
 try { $commerce->reserve(182,$lines); verify(false,'double reservation'); }
 catch (DomainException) { $db->query('ROLLBACK'); verify(true,'second reservation rejected'); }
 $db->query('UPDATE oc_ocn_quick_order_hold SET expires=UTC_TIMESTAMP()');
+$db->query('START TRANSACTION');
+$commerce->release(181);
+$db->query('ROLLBACK');
+verify($stock()===[0,0],'release respects outer transaction');
 $commerce->expire(17);
 $commerce->expire(17);
 verify($stock()===[10,10],'repeat expiration returns stock once');
+$db->query('START TRANSACTION');
 $commerce->reserve(181,$lines);
+$db->query('COMMIT');
 Commerce::drain($db,91);
 Commerce::drain($db,91);
 verify($stock()===[10,10],'drain before rollback');
@@ -63,3 +69,41 @@ verify(count($report)===1 && $report[0]['income']==='21.0000' && $report[0]['mar
 verify($desk->economics(91,['costs'=>'']+$plan,[5])[0]['margin']===null,'missing costs do not mean zero');
 $report[0]['source_name']='=1+1';
 verify(str_contains($desk->csv($report,['source']),"'=1+1"),'CSV escapes spreadsheet formulas');
+
+if (!getenv('QO_SKIP_LOAD')) {
+	$db->query("INSERT INTO oc_order SET order_id=190,store_id=92,order_status_id=17");
+	$db->query("INSERT INTO oc_ocn_quick_order_flow SET store_id=92,order_id=190,created=UTC_TIMESTAMP()-INTERVAL 31 MINUTE");
+	$db->query("INSERT INTO oc_ocn_quick_order_call SET store_id=92,order_id=190,manager_id=1,outcome='open',note='',revision=1");
+	// Expose the original shared fixture to the parent and both worker connections.
+	$db->query('DROP TEMPORARY TABLE oc_product');
+	$db->query('ALTER TABLE oc_product ADD PRIMARY KEY(product_id),ADD quantity INT,ADD subtract INT,ENGINE=InnoDB');
+	$db->query('INSERT INTO oc_product(product_id,quantity,subtract) VALUES(123,1,1)');
+	foreach (['transfer','reserve'] as $mode) {
+		$db->query('START TRANSACTION');
+		$db->query($mode==='transfer' ? 'SELECT * FROM oc_ocn_quick_order_call WHERE order_id=190 FOR UPDATE' : 'SELECT * FROM oc_product FOR UPDATE');
+		$workers=[];
+		for ($i=0;$i<2;$i++) {
+			$proc = proc_open([PHP_BINARY,__DIR__.'/worker.php',$core,$argv[3],$mode==='transfer' ? $mode : (string)(191+$i)],
+				[1=>['pipe','w']],$pipes);
+			$workers[]=[$proc,$pipes[1]];
+		}
+		foreach ($workers as [$proc,$out]) if (trim(fgets($out))!=='ready') throw new RuntimeException('worker startup');
+		usleep(200000);
+		$db->query('COMMIT');
+		$replies=[];
+		foreach ($workers as [$proc,$out]) {
+			$replies[]=stream_get_contents($out);
+			fclose($out);
+			if (proc_close($proc)!==0) throw new RuntimeException('worker failed');
+		}
+		sort($replies);
+		if ($mode==='transfer') verify($replies===['ok','ok'] && $db->query("SELECT 1 FROM oc_ocn_quick_order_activity WHERE store_id=92 AND action='transfer'")->num_rows===1,'concurrent cron transfers once');
+		else verify($replies===['rejected','reserved'],'concurrent last unit has one winner');
+	}
+	$start = microtime(true);
+	$db->query("UPDATE oc_order SET order_status_id=17 WHERE store_id=88");
+	$db->query("UPDATE oc_ocn_quick_order_flow SET created=UTC_TIMESTAMP()-INTERVAL 31 MINUTE WHERE store_id=88");
+	$batch=$desk->listing(88,['page'=>'4000','state'=>'expired'],[5],$zone91,$sla);
+	verify($batch['total']===100000 && count($batch['rows'])===25 && (int)$batch['responseStats']['expired']===100000,
+		'100000 filtered response deadlines, page 4000, '.round(1000*(microtime(true)-$start)).' ms including setup');
+}

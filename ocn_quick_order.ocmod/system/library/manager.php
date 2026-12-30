@@ -81,8 +81,9 @@ class Manager extends \Opencart\System\Engine\Model {
 		return $this->deliver($order, [$email], $this->storeName($config), ['subject'=>'Quick Order #' . $order,'body'=>$text], $config, false) === 'sent';
 	}
 
-	public function restock(string $email,string $url,array $config): bool {
-		if (!self::validUrl($url)) return false;
+	public function restock(string $email,string $url,int $product,array $config): bool {
+		if (!self::validUrl($url) || $product<1) return false;
+		$url .= '?route=product/product&product_id='.$product;
 		$subject = ($config['config_language'] ?? '')==='ru-ru' ? 'Товар снова в наличии' : 'Back in stock';
 		return $this->deliver(0,[$email],$this->storeName($config),['subject'=>$subject,'body'=>$subject."\n".$url],$config,true)==='sent';
 	}
