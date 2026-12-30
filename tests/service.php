@@ -2,7 +2,7 @@
 // Loaded by automation.php on an empty disposable database.
 use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow,Sales,Service,Schedule,Jobs};
 
-$db->query("ALTER TABLE oc_order ADD customer_id INT DEFAULT 7, ADD invoice_no INT DEFAULT 0, ADD PRIMARY KEY(order_id)");
+$db->query("ALTER TABLE oc_order ADD date_modified DATETIME DEFAULT CURRENT_TIMESTAMP, ADD customer_id INT DEFAULT 7, ADD invoice_no INT DEFAULT 0, ADD PRIMARY KEY(order_id)");
 $db->query("INSERT INTO oc_order SET order_id=45,store_id=0,order_status_id=17");
 Workflow::created($db,0,45,Workflow::read([]),[]);
 verify(!array_filter(array_intersect_key(Workflow::read([])['sales'],array_flip(Sales::FLAGS))),'all optional modules off on upgrade');
@@ -258,3 +258,5 @@ foreach (['oc_product','oc_product_option_value'] as $target) {
 }
 try { $calls->verifyItems(51,[['product_id'=>'40','quantity'=>'1']]); verify(false,'wrong quantity'); }
 catch (\DomainException) { verify(true,'editor rejects silently skipped units'); }
+
+require __DIR__ . '/outreach.php';

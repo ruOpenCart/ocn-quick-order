@@ -1,6 +1,17 @@
 <section class="card p-3 mb-3">
   <h2>{{ labels.title }}</h2>
   {% if flash %}<p role="status">{{ labels[flash] }}</p>{% endif %}
+  {% if mail %}
+    <form action="{{ url }}" method="post" class="mb-3">
+      <fieldset><legend>{{ labels.preferences }}</legend>
+        <input type="hidden" name="csrf" value="{{ csrf|e }}">
+        <input type="hidden" name="order" value="{{ rows[0].order_id }}">
+        <label class="d-block"><input type="checkbox" name="service_mail" value="1" {% if permissions.service_mail %}checked{% endif %}> {{ labels.letters }}</label>
+        {% if marketing %}<label class="d-block"><input type="checkbox" name="marketing" value="1" {% if permissions.marketing %}checked{% endif %}> {{ labels.offers }}</label>{% endif %}
+        <button type="submit" class="btn btn-outline-primary mt-2" name="action" value="preferences">{{ labels.apply }}</button>
+      </fieldset>
+    </form>
+  {% endif %}
   {% for row in rows %}
     <div class="border-top py-2">
       <strong>#{{ row.order_id }}</strong> · {{ labels[row.outcome|default('open')] }} {{ row.due|e }}

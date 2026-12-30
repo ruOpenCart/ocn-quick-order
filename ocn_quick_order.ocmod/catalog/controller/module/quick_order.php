@@ -62,23 +62,32 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$settings = $this->model_setting_setting->getSetting('module_quick_order',$store);
 		$this->db->query('START TRANSACTION');
 		try {
-			if (empty($settings['module_quick_order_status']) || !Workflow::read($settings)['sales']['account']) throw new DomainException();
+			if (empty($settings['module_quick_order_status'])) throw new DomainException();
+			$sales = Workflow::read($settings)['sales'];
 			$order = (int)($post['order'] ?? 0);
-			$row = Service::pending($this->db,$store,$order,(int)$settings['module_quick_order_order_status_id'],$id);
-			$revision = (int)$row['revision'];
-			if ((string)$revision!==($post['revision'] ?? null)) throw new DomainException();
-			if (($post['action'] ?? '')==='cancel' && ($post['ack'] ?? '')==='1') {
-				$this->load->model('checkout/order');
-				Service::close($this->db,$this->config,$this->model_checkout_order,$store,$order,$revision);
-				$action = 'cancelled';
-			} elseif (($post['action'] ?? '')==='move') {
-				$now = new \DateTimeImmutable('now',new \DateTimeZone($this->config->get('config_timezone') ?: 'UTC'));
-				$slot = $post['slot'] ?? '';
-				if (!is_string($slot) || !isset(Service::slots($settings,$now)[$slot])) throw new DomainException();
-				Service::change($this->db,$store,$order,$revision,'later',(int)$slot);
-				$action = 'rescheduled';
-			} else throw new DomainException();
-			Workflow::record($this->db,$store,$order,0,$action);
+			if (($post['action'] ?? '')==='preferences') {
+				$service = ($post['service_mail'] ?? '')==='1';
+				$marketing = ($post['marketing'] ?? '')==='1';
+				if (($marketing && !$sales['retention']) || ($service && !$sales['payment'] && !$sales['chains'] && !$sales['mailbox'] && !$sales['retention'])) throw new DomainException();
+				(new \Opencart\System\Library\Extension\OcnQuickOrder\Outreach($this->db,$store))->consent($id,$order,$service,$marketing);
+			} else {
+				if (!$sales['account']) throw new DomainException();
+				$row = Service::pending($this->db,$store,$order,(int)$settings['module_quick_order_order_status_id'],$id);
+				$revision = (int)$row['revision'];
+				if ((string)$revision!==($post['revision'] ?? null)) throw new DomainException();
+				if (($post['action'] ?? '')==='cancel' && ($post['ack'] ?? '')==='1') {
+					$this->load->model('checkout/order');
+					Service::close($this->db,$this->config,$this->model_checkout_order,$store,$order,$revision);
+					$action = 'cancelled';
+				} elseif (($post['action'] ?? '')==='move') {
+					$now = new \DateTimeImmutable('now',new \DateTimeZone($this->config->get('config_timezone') ?: 'UTC'));
+					$slot = $post['slot'] ?? '';
+					if (!is_string($slot) || !isset(Service::slots($settings,$now)[$slot])) throw new DomainException();
+					Service::change($this->db,$store,$order,$revision,'later',(int)$slot);
+					$action = 'rescheduled';
+				} else throw new DomainException();
+				Workflow::record($this->db,$store,$order,0,$action);
+			}
 			$this->db->query('COMMIT');
 			$this->session->data['qo_flash']='saved';
 		} catch (Throwable) {
@@ -109,6 +118,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				$settings = $this->model_setting_setting->getSetting('module_quick_order',$store);
 				if (empty($settings['module_quick_order_status'])) throw new DomainException();
 				$sales = \Opencart\System\Library\Extension\OcnQuickOrder\Workflow::read($settings)['sales'];
+				$sales['checkout'] = $sales['checkout'] || $sales['payment'];
 				$attempt = '';
 				\Opencart\System\Library\Extension\OcnQuickOrder\Sales::redeem($this->db,$store,$post['ticket'] ?? '',$purpose,$sales,
 					function(int $order) use ($purpose,$post,$store,$settings,&$attempt) {
@@ -124,6 +134,17 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 					},$orderId);
 				unset($this->session->data['qo_customer']);
 				if ($purpose==='checkout') {
+					if ($sales['retention'] && !empty($sales['templates'])) {
+						try {
+							$sales['callback'] = (int)$settings['module_quick_order_order_status_id'];
+							(new \Opencart\System\Library\Extension\OcnQuickOrder\Outreach($this->db,$store))
+								->schedule($orderId,0,$sales,'remind',0,120,'checkout-reminder');
+						} catch (DomainException) {
+							// No opt-in. The checkout must remain available.
+						} catch (Throwable) {
+							$this->log->write('Quick Order: reminder unavailable for store #'.$store);
+						}
+					}
 					$this->session->data['qo_handoff'] = ['store'=>$store,'order'=>$orderId,'attempt'=>$attempt,'until'=>time()+3600,
 						'items'=>array_map('intval',array_column($this->cart->getProducts(),'cart_id'))];
 					unset($this->session->data['payment_methods'],$this->session->data['shipping_methods']);

@@ -226,8 +226,8 @@ $_['text_ocn_menu'] = 'Quick order';
 $_['text_privacy_default'] = 'Consent page from OCN Privacy';
 $_['entry_data'] = 'Data when the module is removed';
 $_['entry_purge'] = 'Delete order badges and consent links on uninstall';
-$_['confirm_purge'] = 'Deletion also removes single-use links, checkout order references, assignments, reminders, notes, activity history, UTM tags and delivery jobs for all stores. Enable deletion on uninstall? All stores will lose quick order badges, duplicate protection records and consent links. Request diagnostics, orders and OCN Privacy records will remain.';
-$_['help_purge'] = 'Deletion also removes assignments, reminders, notes, activity history, UTM tags and delivery jobs for all stores. By default, uninstalling preserves order badges, duplicate protection records and consent links for reuse. Enabling this option removes these records across all stores on uninstall. Request diagnostics, orders and OCN Privacy records are always preserved.';
+$_['confirm_purge'] = 'Cleanup also removes email permissions and scheduled emails across all stores. Make an independent backup and test removal in a staging store first. Deletion also removes single-use links, checkout order references, assignments, reminders, notes, activity history, UTM tags and delivery jobs for all stores. Enable deletion on uninstall? All stores will lose quick order badges, duplicate protection records and consent links. Request diagnostics, orders and OCN Privacy records will remain.';
+$_['help_purge'] = 'Cleanup also removes email permissions and scheduled emails across all stores. Make an independent backup and test removal in a staging store first. Deletion also removes assignments, reminders, notes, activity history, UTM tags and delivery jobs for all stores. By default, uninstalling preserves order badges, duplicate protection records and consent links for reuse. Enabling this option removes these records across all stores on uninstall. Request diagnostics, orders and OCN Privacy records are always preserved.';
 $_['text_log_total'] = 'Order log entries — %d.';
 $_['text_order_badge'] = 'Quick order';
 $_['text_consent_badge'] = 'Consent #%d';
@@ -534,3 +534,32 @@ $_['service_linked'] = 'Via checkout';
 $_['service_average'] = 'Average order';
 $_['service_recent'] = 'Last 30';
 $_['service_previous'] = 'Previous 30';
+
+$_['service_mailbox'] = 'Request emails';
+$_['service_payment'] = 'Payment via OpenCart checkout';
+$_['service_chains'] = 'Rule-based email sequences';
+$_['service_retention'] = 'Reminders and repeat orders';
+$_['service_payment_status'] = 'Linked order status in OpenCart';
+$_['service_mail_help'] = 'Requires account consent. Payment emails use fixed text. Each new link replaces the last. Calls and chats record app launches. Transport acceptance does not confirm delivery.';
+$_['service_delay'] = 'Delay in minutes (0 for next cron run)';
+$_['service_send_payment'] = 'Send a new payment link';
+$_['service_note'] = 'Template email';
+$_['service_remind'] = 'Checkout reminder';
+$_['service_offer'] = 'Offer repeat purchase';
+$_['service_step'] = 'Sequence step';
+$_['service_stop'] = 'Cancel email';
+$_['service_queued'] = 'Queued';
+$_['service_sending'] = 'Sending';
+$_['service_stopped'] = 'Cancelled';
+$_['service_accepted'] = 'Accepted by transport';
+$_['service_failed'] = 'Send failed';
+$_['service_unknown'] = 'Result unknown';
+$_['service_preferences'] = 'Customer updated preferences';
+$_['service_blocked'] = 'Check request status, settings, template and customer consent.';
+
+$_['service_chain_help'] = 'Enable automation and sequences. Choose Email sequence. Nonempty templates run in order. Set minutes from trigger, at least one day apart. Cancelling a step stops the sequence.';
+$_['service_retention_help'] = 'Two hours after checkout starts, an open request with consent receives the first template with a link. Keep marketing out of service templates.';
+
+$_['desk_chain'] = 'Email sequence';
+
+$_['service_initial'] = 'Initial manager email';

@@ -11,7 +11,7 @@ require $argv[1].'/system/storage/vendor/autoload.php';
 $root = $argv[2];
 $lang = $argv[3];
 require "$root/admin/language/$lang/module/quick_order.php";
-$sales = array_fill_keys(['profile','message','confirm','report','monitor','checkout','editor','inline','dashboard','outbound'],1);
+$sales = array_fill_keys(['profile','message','confirm','report','monitor','checkout','editor','inline','dashboard','outbound','payment','mailbox','chains','retention','insights'],1);
 $sales['templates'] = [$lang==='ru-ru' ? 'Здравствуйте! Подтвердите заказ № {order}.' : 'Please confirm order #{order}.'];
 $_['button_save'] = $lang==='ru-ru' ? 'Сохранить' : 'Save';
 $_['button_cancel'] = $lang==='ru-ru' ? 'Отмена' : 'Cancel';
@@ -22,7 +22,7 @@ $desk = $twig->render('admin/view/template/module/desk.twig',[
  'order_url'=>'/order?id=','pool'=>[1=>'Demo'],'stores'=>[['store_id'=>0,'name'=>'Demo']],
  'total'=>1,'pages'=>1,'page'=>1,'rows'=>[['order_id'=>42,'manager_id'=>1,'revision'=>1,'outcome'=>'open',
  'amount'=>'150.00','currency_code'=>'USD','date_added'=>'2026-12-29 11:30:00','priority'=>'normal']],
- 'can_edit_order'=>true,'trend'=>[['day'=>'2026-12-29','orders'=>1,'currency_code'=>'USD','revenue'=>0,'rate'=>0,'paid'=>0]],
+ 'comparison'=>['overall'=>[['orders'=>2,'rate'=>50,'currency_code'=>'EUR','average'=>23,'revenue'=>23,'recent'=>1]]],'can_edit_order'=>true,'trend'=>[['day'=>'2026-12-29','orders'=>1,'currency_code'=>'USD','revenue'=>0,'rate'=>0,'paid'=>0]],
  'stats'=>[['owner'=>1,'orders'=>1,'currency_code'=>'USD','revenue'=>0,'rate'=>0,'paid'=>0,'assigned'=>1]],
  'timer'=>['status'=>1,'date_modified'=>'2026-12-29 11:31:00'],'health'=>['stuck'=>1,'waiting'=>0,'review'=>0]
 ]+$_);
@@ -48,7 +48,7 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
     const url = new URL(r.request().url())
     if(url.hostname!=='store.invalid') return r.abort()
     if(url.pathname==='/calls') return r.fulfill({json:{current:{
-      in_checkout:true,editable:true,snapshot,order_total:'30 USD',lines:[{name:'Demo',quantity:2,price:'15 USD',options:['Size — <XL>']}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
+      payment_status:'Processing',dispatches:[{id:1,kind:'note',state:'queued',available:'2030-01-01'}],in_checkout:true,editable:true,snapshot,order_total:'30 USD',lines:[{name:'Demo',quantity:2,price:'15 USD',options:['Size — <XL>']}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
       related:[{order_id:41,date_added:'2026-12-28',outcome:'open'}]},managers:{1:'Demo'}}})
     if(url.pathname.endsWith('.js')){
      const side=url.pathname.endsWith('desk.js')?'admin':'catalog'
@@ -82,6 +82,9 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
    assert.match(await page.innerText('[data-in-checkout]'),/Оформление не завершено|Checkout incomplete/)
    assert.equal(await page.getAttribute('[data-modify]','href'),'/order?id=42#order-product')
    assert.equal(await page.textContent('[data-order-lines]'),'Demo × 2 · 15 USDSize — <XL>')
+   assert.equal(await page.textContent('[data-payment-status]'),'Processing')
+   assert.match(await page.textContent('[data-queue]'),/2030-01-01/)
+   assert.equal(await page.getAttribute('progress','value'),'50')
    assert.equal(await page.textContent('[data-stored]'),'30 USD')
    await page.click('[data-inline]')
    await page.frameLocator('[data-native] iframe').locator('main').waitFor()

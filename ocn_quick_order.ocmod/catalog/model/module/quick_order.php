@@ -692,6 +692,7 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 		// above, even while a slow mail server is still handling the first request.
 		if ($basket) unset($this->session->data['shipping_methods'], $this->session->data['payment_methods'], $this->session->data['order_id']);
 		$flow = Workflow::read($context['settings']);
+		$flow['sales']['callback'] = (int)($context['settings']['module_quick_order_order_status_id'] ?? 0);
 		try {
 			Workflow::created($this->db, $store, $orderId, $flow, $post, new \DateTimeZone($this->config->get('config_timezone') ?: 'UTC'));
 		} catch (Throwable) {

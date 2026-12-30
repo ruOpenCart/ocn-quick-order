@@ -3,7 +3,7 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 final class Sales {
 	public const KEY = 'module_quick_order_sales';
-	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights'];
+	public const FLAGS = ['shifts','profile','message','confirm','automation','report','monitor','editor','inline','checkout','account','sequence','api','dashboard','insights','payment','mailbox','chains','retention'];
 	public const REASONS = ['price','delivery','changed','other'];
 	public const CONDITIONS = ['total','product','category','time','outcome'];
 	public const EVENTS = ['created','open','later','missed','done','declined'];
@@ -45,7 +45,7 @@ final class Sales {
 					if ($type === '') continue;
 					$value = $row['value'] ?? '';
 					$action = $row['action'] ?? '';
-					if (!is_string($value) || !in_array($action,['urgent','normal'],true) || !match ($type) {
+					if (!is_string($value) || !in_array($action,['urgent','normal','chain'],true) || !match ($type) {
 						'total' => preg_match('/^\d{1,10}(\.\d{1,4})?$/D',$value),
 						'product','category' => preg_match('/^[1-9]\d{0,8}$/D',$value),
 						'time' => self::period($value),
@@ -56,6 +56,15 @@ final class Sales {
 				}
 			}
 		}
+		$delays = $raw['delays'] ?? [60,1500,2940];
+		if (!is_array($delays) || count($delays)!==3) throw new \InvalidArgumentException();
+		$data['delays'] = [];
+		foreach (array_values($delays) as $i=>$value) {
+			$delay = self::number($value,43200);
+			if ($i && $delay<$data['delays'][$i-1]+1440) throw new \InvalidArgumentException();
+			$data['delays'][] = $delay;
+		}
+		if ($data['chains'] && (!$data['automation'] || !$data['templates'])) throw new \InvalidArgumentException();
 		return $data;
 	}
 
@@ -174,6 +183,18 @@ final class Sales {
 					WHERE order_id=$order AND category_id=$v LIMIT 1")->num_rows
 			};
 			if (!$match) continue;
+			if ($rule['action']==='chain') {
+				if (empty($sales['chains']) || in_array($event,['done','declined'],true)) continue;
+				$queue = new Outreach($db,$store);
+				foreach ($sales['templates'] as $slot=>$template) {
+					try {
+						$queue->schedule($order,0,$sales,'step',$slot,$sales['delays'][$slot],"sequence:$slot");
+					} catch (\DomainException) {
+						break;
+					}
+				}
+				break;
+			}
 			$last = $db->query("SELECT action FROM {$p}ocn_quick_order_activity WHERE $key AND action IN ('urgent','normal') ORDER BY id DESC LIMIT 1")->row;
 			if (($last['action'] ?? 'normal') !== $rule['action']) Workflow::record($db,$store,$order,0,$rule['action']);
 			break;

@@ -81,6 +81,11 @@ class Manager extends \Opencart\System\Engine\Model {
 		return $this->deliver($order, [$email], $this->storeName($config), ['subject'=>'Quick Order #' . $order,'body'=>$text], $config, false) === 'sent';
 	}
 
+	public function customerMessage(int $order, string $email, string $text, array $config): bool {
+		$subject = (($config['config_language'] ?? '') === 'ru-ru' ? 'Быстрый заказ №' : 'Quick order #') . $order;
+		return $this->deliver($order, [$email], $this->storeName($config), ['subject'=>$subject,'body'=>$text], $config, true) === 'sent';
+	}
+
 	private function deliver(int $orderId, array $emails, string $store, array $message, array $config, bool $customer): string {
 		$get = fn(string $key) => $config[$key] ?? $this->config->get($key);
 		$engine = (string)$get('config_mail_engine');

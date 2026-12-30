@@ -321,6 +321,8 @@ class QuickOrder extends \Opencart\System\Engine\Model {
 	 */
 	public function uninstall(): void {
 		if ($this->purge()) {
+			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_dispatch");
+			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_permission");
 			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_handoff");
 			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_link");
 			$this->db->query("DROP TABLE IF EXISTS " . DB_PREFIX . "ocn_quick_order_job");

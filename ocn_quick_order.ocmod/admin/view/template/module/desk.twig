@@ -224,7 +224,28 @@
           </details>
         {% endif %}
         <details class="mb-2"><summary>{{ desk_history }}</summary><ol class="small" data-log></ol></details>
+        {% if sales.mailbox or sales.retention or sales.chains or sales.payment %}
+          <details class="mb-3"><summary>{{ service_mailbox }}</summary>
+            {% if sales.payment %}<p>{{ service_payment_status }} <strong data-payment-status></strong></p>{% endif %}
+            <p class="small">{{ service_mail_help }}</p>
+            <label class="d-block mb-2">{{ sales_templates }}<select class="form-select" data-slot>
+              {% for template in sales.templates %}<option value="{{ loop.index0 }}">{{ template|e }}</option>{% endfor %}
+            </select></label>
+            <label class="d-block mb-2">{{ service_delay }}<input data-delay type="number" min="0" max="43200" value="0" class="form-control"></label>
+            {% if sales.payment %}<button type="button" class="btn btn-primary mb-2" data-dispatch="payment">{{ service_send_payment }}</button>{% endif %}
+            {% if sales.templates %}
+              {% if sales.mailbox %}<button type="button" class="btn btn-outline-primary mb-2" data-dispatch="note">{{ service_note }}</button>{% endif %}
+              {% if sales.retention %}<button type="button" class="btn btn-outline-primary mb-2" data-dispatch="remind">{{ service_remind }}</button>
+                <button type="button" class="btn btn-outline-primary mb-2" data-dispatch="offer">{{ service_offer }}</button>{% endif %}
+            {% endif %}
+            <ul data-queue="{{ service_stop|e }}" aria-live="polite"></ul>
+          </details>
+        {% endif %}
         <template data-actions>
+          <span data-code="initial">{{ service_initial }}</span>
+          {% for name in ['customer','resend_customer','resend_manager'] %}<span data-code="{{ name }}">{{ _context['text_attempt_' ~ name] }}</span>{% endfor %}
+          {% for name in ['disabled','none','sent','partial','failed','missing','pending'] %}<span data-code="mail_{{ name }}">{{ _context['text_attempt_mail_' ~ name] }}</span>{% endfor %}
+          {% for name in ['payment','note','offer','remind','step','preferences','queued','sending','stopped','accepted','failed','unknown'] %}<span data-code="{{ name }}">{{ _context['service_' ~ name] }}</span>{% endfor %}
           <span data-code="edited">{{ service_edited }}</span>
           <span data-code="checkout">{{ service_started }}</span>
           {% for name in ['follow','escalate'] %}<span data-code="{{ name }}">{{ _context['job_' ~ name] }}</span>{% endfor %}

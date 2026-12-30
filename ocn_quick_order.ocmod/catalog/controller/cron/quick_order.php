@@ -21,6 +21,21 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				$flow = Workflow::read($settings);
 				$flow['callback'] = (int)($settings['module_quick_order_order_status_id'] ?? 0);
 				$config = $model->getSetting('config',$store) + $base;
+				$sales = $flow['sales'] + ['callback'=>$flow['callback'],'completed'=>(array)($config['config_complete_status'] ?? [])];
+				$shop = $store ? ($this->db->query("SELECT url FROM ".DB_PREFIX."store WHERE store_id=$store")->row['url'] ?? '') : ($config['config_url'] ?? HTTP_SERVER);
+				$shop = rtrim($shop,'/');
+				$outreach = new \Opencart\System\Library\Extension\OcnQuickOrder\Outreach($this->db,$store);
+				$outreach->run($sales,function($order,$email,$text,$purpose,$token) use ($shop,$config) {
+					$ru = ($config['config_language'] ?? '')==='ru-ru';
+					if ($purpose) {
+						if (!Manager::validUrl($shop.'/index.php')) return false;
+						if ($text==='') $text = $ru ? 'Выберите доставку и способ оплаты в магазине.' : 'Choose shipping and payment at checkout.';
+						$text .= "\n\n".$shop."/index.php?route=extension/ocn_quick_order/module/quick_order.customer&purpose=$purpose&order=$order#$token";
+						$text .= $ru ? "\nСсылка действует 30 минут." : "\nThis link expires in 30 minutes.";
+					}
+					$text .= $ru ? "\n\nУправление письмами — в истории заказов личного кабинета." : "\n\nManage emails in your account order history.";
+					return (new Manager($this->registry))->customerMessage($order,$email,$text,$config);
+				});
 				\Opencart\System\Library\Extension\OcnQuickOrder\Sales::transfer($this->db,$store,$flow,new \DateTimeImmutable('now',new \DateTimeZone($config['config_timezone'] ?? 'UTC')));
 				(new Jobs($this->db))->tick($store,$flow,function(array $job,array $row) use ($store,$flow,$config) {
 					$order = (int)$row['order_id'];

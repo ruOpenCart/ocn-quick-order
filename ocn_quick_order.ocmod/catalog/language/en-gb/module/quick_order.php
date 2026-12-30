@@ -84,3 +84,8 @@ $_['service_move'] = 'Reschedule call';
 $_['service_ack'] = 'I confirm cancellation of this order and call';
 $_['service_saved'] = 'Changes saved.';
 $_['service_error'] = 'Could not update the request. Check its state and selected time.';
+
+$_['service_preferences'] = 'Quick order emails for this store. Uncheck and save to withdraw consent.';
+$_['service_letters'] = 'Email me about requests, checkout reminders and payment links at my account address.';
+$_['service_offers'] = 'Email me personal offers and invitations to buy again.';
+$_['service_apply'] = 'Save preferences';

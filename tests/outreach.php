@@ -1,0 +1,86 @@
+<?php
+// Called by service.php in an isolated database.
+use Opencart\System\Library\Extension\OcnQuickOrder\{Workflow,Outreach,Sales};
+
+$db->query("CREATE TEMPORARY TABLE oc_customer (customer_id INT PRIMARY KEY, email VARCHAR(80),status INT)");
+$db->query("INSERT INTO oc_customer VALUES(7,'qa@example.test',1)");
+$db->query("INSERT INTO oc_order (order_id,store_id,order_status_id,firstname) VALUES(71,0,17,'Demo'),(72,0,5,'Demo'),(73,0,17,'Test')");
+foreach ([71,72,73] as $id) Workflow::created($db,0,$id,Workflow::read([]),[]);
+$queue = new Outreach($db,0);
+$opts = Sales::settings(['payment'=>1,'mailbox'=>1,'retention'=>1,'profile'=>1,'templates'=>['Hello {name} #{order}','Next']])+['callback'=>17,'completed'=>[5]];
+$denied = function($fn,$label){
+	try { $fn(); verify(false,$label); } catch (\DomainException) { verify(true,$label); }
+};
+$denied(fn()=>$queue->schedule(71,1,$opts,'payment',0,0),'no email without consent');
+$denied(fn()=>$queue->consent(9,71,true,true),'other customer cannot grant consent');
+$queue->consent(7,71,true,false);
+$denied(fn()=>(new Outreach($db,1))->schedule(71,1,$opts,'note',0,0),'store isolation');
+$denied(fn()=>$queue->schedule(72,1,$opts,'offer',0,0),'service permission excludes marketing');
+$queue->schedule(71,1,$opts,'note',0,60);
+$queue->stop(71,1,(int)$queue->history(71)[0]['id']);
+verify($queue->history(71)[0]['state']==='stopped','scheduled contact cancelled');
+$sent=[];
+$send = function(...$args) use (&$sent){ $sent[]=$args;return true; };
+foreach ([1,2] as $n) $queue->schedule(71,1,$opts,'payment',0,0,'duplicate');
+$queue->run($opts,$send);
+$queue->run($opts,$send);
+verify(count($sent)===1 && $sent[0][3]==='checkout' && strlen($sent[0][4])===64 && !str_contains(json_encode($queue->history(71)),$sent[0][4]),'one link, no token in history');
+$queue->schedule(71,1,$opts,'payment',0,0,'immediate');
+$queue->run($opts,$send);
+verify(count($sent)===1,'payment resend frequency cap');
+$reset = fn()=>$db->query("UPDATE oc_ocn_quick_order_permission SET last_sent=NULL");
+$reset();
+$queue->schedule(71,1,$opts,'payment',0,0,'resend');
+$queue->run($opts,$send);
+$old = hash('sha256','qo-checkout-v2:'.$sent[0][4]);
+verify(count($sent)===2 && !$db->query("SELECT 1 FROM oc_ocn_quick_order_link WHERE digest='$old'")->num_rows,'resend replaces old link');
+$reset();
+$queue->consent(7,71,true,true);
+$queue->schedule(72,1,$opts,'offer',0,0,'revoked');
+$queue->consent(7,71,true,false);
+$queue->run($opts,$send);
+verify(count($sent)===2 && $queue->history(72)[0]['state']==='stopped','withdrawal cancels marketing queue');
+$queue->consent(7,71,true,true);
+$queue->schedule(72,1,$opts,'offer',0,0,'repeat');
+$queue->run($opts,$send);
+verify(count($sent)===3 && $sent[2][2]==='Hello Demo #72' && $sent[2][3]==='reorder','personalized reorder on completed order');
+$reset();
+$queue->schedule(73,1,$opts,'note',0,0,'closed');
+$db->query("UPDATE oc_order SET order_status_id=5 WHERE order_id=73");
+$queue->run($opts,$send);
+verify(count($sent)===3 && $queue->history(73)[0]['state']==='stopped','closure cancels pending service message');
+$queue->schedule(71,1,$opts,'note',1,0,'changed');
+$db->query("UPDATE oc_customer SET email='changed@example.test'");
+$queue->run($opts,$send);
+verify(count($sent)===3 && !$queue->permissions(7),'changed address needs new consent');
+
+$queue->consent(7,71,true,false);
+$chain = Sales::settings(['chains'=>1,'automation'=>1,'templates'=>['Start','Continue','End'],
+	'rules'=>[['type'=>'outcome','value'=>'missed','action'=>'chain']]])+['callback'=>17];
+$now = new DateTimeImmutable();
+Sales::apply($db,0,71,$chain,'later',$now);
+$steps = fn()=>array_filter($queue->history(71),fn($r)=>$r['kind']==='step' && $r['state']==='queued');
+verify(!$steps(),'nonmatching rule does not send');
+Sales::apply($db,0,71,$chain,'missed',$now);
+Sales::apply($db,0,71,$chain,'missed',$now);
+verify(count($steps())===3,'chain scheduled once per request');
+$due = fn($slot)=>$db->query("UPDATE oc_ocn_quick_order_dispatch SET available=UTC_TIMESTAMP() WHERE kind='step' AND slot=$slot");
+$due(0);
+$queue->run($chain,$send);
+verify(count($sent)===4 && $sent[3][2]==='Start','first step accepted');
+$due(1);
+$queue->run($chain,$send);
+verify(count($sent)===4 && count($steps())===2,'daily cap defers next step');
+$jobs=$steps();
+$queue->stop(71,1,(int)reset($jobs)['id']);
+verify(!$steps(),'cancel stops remaining chain');
+$reset();
+$denied(fn()=>$queue->schedule(71,1,$opts,'remind',0,0),'no reminder before checkout');
+Workflow::record($db,0,71,0,'checkout');
+$queue->schedule(71,1,$opts,'remind',0,120,'checkout-reminder');
+$queue->run($opts,$send);
+verify(count($sent)===4 && $queue->history(71)[0]['state']==='queued','abandonment reminder delayed');
+$db->query("UPDATE oc_ocn_quick_order_dispatch SET available=UTC_TIMESTAMP() WHERE kind='remind'");
+$queue->run($opts,function(){throw new RuntimeException();});
+$queue->run($opts,$send);
+verify(count($sent)===4 && $queue->history(71)[0]['state']==='unknown','no retry after ambiguous transport result');

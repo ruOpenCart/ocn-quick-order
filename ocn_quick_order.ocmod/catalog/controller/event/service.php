@@ -30,7 +30,7 @@ class Service extends \Opencart\System\Engine\Controller {
 		if (!$this->config->get('module_quick_order_status') || !$dest || !$output || empty($args[1]) || (int)$args[1]===(int)$this->config->get('config_void_status_id')) return;
 		try {
 			$sales = $this->config->get('module_quick_order_sales');
-			if (empty($sales['checkout'])) return;
+			if (empty($sales['checkout']) && empty($sales['payment'])) return;
 			$this->load->model('checkout/order');
 			Operations::complete($this->db,$this->config,$this->model_checkout_order,$store,$dest,
 				(int)$this->config->get('module_quick_order_order_status_id'));
@@ -45,7 +45,11 @@ class Service extends \Opencart\System\Engine\Controller {
 		$store = (int)$this->config->get('config_store_id');
 		$this->load->model('setting/setting');
 		$settings = $this->model_setting_setting->getSetting('module_quick_order',$store);
-		if (empty($settings['module_quick_order_status']) || !Workflow::read($settings)['sales']['account']) return;
+		if (empty($settings['module_quick_order_status'])) return;
+		$sales = Workflow::read($settings)['sales'];
+		$mail = $sales['payment'] || $sales['mailbox'] || $sales['chains'] || $sales['retention'];
+		if (!$sales['account'] && !$mail) return;
+		$permissions = $mail ? (new \Opencart\System\Library\Extension\OcnQuickOrder\Outreach($this->db,$store))->permissions($customer) : [];
 		$ids = [];
 		foreach ($data['orders'] as $item) {
 			if (preg_match('/[?&]order_id=(\d+)/',html_entity_decode($item['view'] ?? ''),$m)) $ids[] = (int)$m[1];
@@ -61,14 +65,14 @@ class Service extends \Opencart\System\Engine\Controller {
 		$this->load->language($routeName,'qo');
 		$zone = new \DateTimeZone($this->config->get('config_timezone') ?: 'UTC');
 		foreach ($rows as &$row) {
-			$row['editable'] = (int)$row['order_status_id']===(int)$settings['module_quick_order_order_status_id'] && !$row['invoice_no']
+			$row['editable'] = $sales['account'] && (int)$row['order_status_id']===(int)$settings['module_quick_order_order_status_id'] && !$row['invoice_no']
 				&& !in_array($row['outcome'],['done','declined'],true);
 			if ($row['due_utc']) $row['due'] = (new \DateTimeImmutable($row['due_utc'],new \DateTimeZone('UTC')))->setTimezone($zone)->format('d.m.Y H:i T');
 		}
 		unset($row);
 		$labels = [];
-		foreach (['title','open','later','missed','done','declined','cancel','move','ack','saved','error'] as $key) $labels[$key]=$this->language->get('qo_service_'.$key);
-		$view = ['rows'=>$rows,'labels'=>$labels,'slots'=>Operations::slots($settings,new \DateTimeImmutable('now',$zone)),
+		foreach (['title','open','later','missed','done','declined','cancel','move','ack','saved','error','preferences','offers','letters','apply'] as $key) $labels[$key]=$this->language->get('qo_service_'.$key);
+		$view = ['marketing'=>$sales['retention'],'mail'=>$mail,'permissions'=>$permissions,'rows'=>$rows,'labels'=>$labels,'slots'=>Operations::slots($settings,new \DateTimeImmutable('now',$zone)),
 			'csrf'=>$this->session->data['qo_account'] ??= bin2hex(random_bytes(24)),
 			'url'=>$this->url->link($routeName.'.manage','language='.$this->config->get('config_language')),
 			'flash'=>$this->session->data['qo_flash'] ?? ''];

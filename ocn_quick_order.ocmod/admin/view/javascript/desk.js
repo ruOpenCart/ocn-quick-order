@@ -18,7 +18,15 @@
     try {
       const response = await fetch(url, {method:'POST', body:data, mode:'same-origin', redirect:'error'})
       const result = await response.json()
-      if (!response.ok || result.error) throw new Error()
+      if (!response.ok || result.error) {
+        if (typeof result.error === 'string' && data.has('dispatch')) {
+          alert.textContent = result.error
+          alert.hidden = false
+          alert.scrollIntoView({block:'nearest'})
+          return
+        }
+        throw new Error()
+      }
       done(result)
     } catch {
       alert.textContent = labels.failed
@@ -42,7 +50,8 @@
     list.replaceChildren()
     for (const entry of item.activity || []) {
       const li = document.createElement('li')
-      li.textContent = [entry.created, managers[entry.actor] || '#' + entry.actor, actions.get(entry.action)].join(' · ')
+      li.textContent = [entry.created + ' UTC', Number(entry.actor) ? managers[entry.actor] || '#' + entry.actor : '',
+          actions.get(entry.action), entry.mail ? actions.get('mail_' + entry.mail) : ''].filter(Boolean).join(' · ')
       list.append(li)
     }
   }
@@ -114,6 +123,37 @@
         frame.removeAttribute('src')
         open.hidden = true
         review(() => {})
+      }
+    }
+    const queue = dialog.querySelector('[data-queue]')
+    if (queue) {
+      const status = dialog.querySelector('[data-payment-status]')
+      if (status) status.textContent = item.payment_status || '—'
+      const dispatch = (kind, job = '') => {
+        const slot = kind === 'payment' ? '0' : (dialog.querySelector('[data-slot]').value || '0')
+        const delay = dialog.querySelector('[data-delay]').value
+        request(labels.calls, new URLSearchParams({order, desk:'1', dispatch:kind, slot, delay, job}), data => {
+          customer(data.current)
+          history(data.current, data.managers)
+        })
+      }
+      for (const button of dialog.querySelectorAll('[data-dispatch]')) {
+        button.onclick = () => dispatch(button.dataset.dispatch)
+        if (button.dataset.dispatch === 'payment') button.hidden = !item.editable
+      }
+      queue.replaceChildren()
+      for (const job of item.dispatches || []) {
+        const li = document.createElement('li')
+        li.textContent = [actions.get(job.kind), actions.get(job.state), job.state === 'queued' ? job.available : job.updated, 'UTC'].join(' · ')
+        if (job.state === 'queued') {
+          const stop = document.createElement('button')
+          stop.type = 'button'
+          stop.className = 'btn btn-sm btn-outline-danger ms-1'
+          stop.textContent = queue.dataset.queue
+          stop.onclick = () => dispatch('stop', job.id)
+          li.append(stop)
+        }
+        queue.append(li)
       }
     }
     const checkout = dialog.querySelector('[data-issue=checkout]')

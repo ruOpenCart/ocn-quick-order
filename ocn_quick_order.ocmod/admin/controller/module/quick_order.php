@@ -305,6 +305,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$sales = $flow['sales'];
 			$sales['outbound'] = $flow['crm'] && $sales['api'];
 			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
+			$sales['checkout'] = $sales['checkout'] || $sales['payment'];
 			$data['sales'] = $sales;
 			$data['can_edit_order'] = ($sales['editor'] || $sales['inline']) && $this->user->hasPermission('modify','sale/order');
 			if ($sales['monitor']) {
@@ -415,6 +416,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$flow = $this->workflow($id);
 			$flow['sales']['outbound'] = $flow['crm'] && $flow['sales']['api'];
 			$flow['sales']['contacts'] = $flow['contacts'];
+			$flow['sales']['callback'] = (int)$this->model_setting_setting->getValue('module_quick_order_order_status_id',$id);
 			$flow['sales']['zone'] = $this->model_setting_setting->getValue('config_timezone',$id) ?: $this->config->get('config_timezone') ?: 'UTC';
 			$this->model_extension_ocn_quick_order_desk->change($id,$this->request->post,(int)$this->user->getId(),$flow['repeat'],$flow['sales']);
 			$json = ['success'=>true];
@@ -455,6 +457,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			\Opencart\System\Library\Extension\OcnQuickOrder\Service::pending($this->db,$id,$order,$status,(int)$row['customer_id']);
 			$calls->verifyItems($order,$this->request->post['product'] ?? []);
 			$this->db->query("DELETE FROM {$t}_link WHERE $key");
+			(new \Opencart\System\Library\Extension\OcnQuickOrder\Outreach($this->db,$id))->stop($order,(int)$this->user->getId());
 			Workflow::record($this->db,$id,$order,(int)$this->user->getId(),'edited');
 			$this->db->query('COMMIT');
 		} catch (\Throwable) {
@@ -476,10 +479,16 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$flow = $this->workflow($id);
 			if (($this->request->post['issue'] ?? '') === 'checkout' && !$this->user->hasPermission('modify','sale/order')) throw new \InvalidArgumentException();
 			$can_modify = $this->user->hasPermission('modify','sale/order');
+			$flow['sales']['completed'] = (array)($this->model_setting_setting->getSetting('config',$id)['config_complete_status'] ?? $this->config->get('config_complete_status'));
+			$flow['sales']['checkout'] = $flow['sales']['checkout'] || $flow['sales']['payment'];
+			$flow['sales']['language_id'] = (int)$this->config->get('config_language_id');
+			if (isset($this->request->post['dispatch']) && !$can_modify) throw new \InvalidArgumentException();
 			$flow['sales']['inline'] = $flow['sales']['inline'] && $can_modify;
 			$flow['sales']['editor'] = ($flow['sales']['editor'] || $flow['sales']['inline']) && $can_modify;
 			$flow['sales']['callback'] = (int)$this->model_setting_setting->getValue('module_quick_order_order_status_id',$id);
 			$json = $this->model_extension_ocn_quick_order_calls->agenda($id, $this->request->post, new \DateTimeZone($zone), (int)$this->user->getId(),$flow['repeat'],$flow['sales']);
+		} catch (\DomainException $e) {
+			$json = ['error' => $this->language->get('service_blocked')];
 		} catch (\InvalidArgumentException $e) {
 			$json = ['error' => $this->language->get('error_call')];
 		} catch (\Throwable $e) {

@@ -162,6 +162,26 @@ class Calls extends \Opencart\System\Engine\Model {
 					$current['wa'] = 'https://wa.me/' . substr($number,1);
 					$current['tg'] = 'https://t.me/' . $number;
 				}
+				if (!empty($sales['payment'])) {
+					$lang = (int)$sales['language_id'];
+					$destination = (int)($current['checkout_id'] ?? 0);
+					$current['payment_status'] = $this->db->query("SELECT s.name FROM `$orders` o JOIN ".DB_PREFIX."order_status s USING(order_status_id)
+						WHERE o.store_id=$store AND o.order_id=$destination AND s.language_id=$lang")->row['name'] ?? '';
+				}
+				if (!empty($sales['payment']) || !empty($sales['mailbox']) || !empty($sales['chains']) || !empty($sales['retention'])) {
+					$queue = new \Opencart\System\Library\Extension\OcnQuickOrder\Outreach($this->db,$store);
+					if (isset($post['dispatch'])) {
+						$kind = $post['dispatch'];
+						if ($kind==='stop') {
+							$id = $this->number($post['job'] ?? '');
+							if (!$id) throw new \InvalidArgumentException();
+							$queue->stop($order,$actor,$id);
+						} elseif (in_array($kind,['payment','offer','note','remind'],true)) {
+							$queue->schedule($order,$actor,$sales,$kind,$this->number($post['slot'] ?? '0'),$this->number($post['delay'] ?? '0'));
+						} else throw new \InvalidArgumentException();
+					}
+					$current['dispatches'] = $queue->history($order);
+				}
 				if (isset($post['issue'])) {
 					if ($post['issue'] === 'checkout') {
 						\Opencart\System\Library\Extension\OcnQuickOrder\Service::pending($this->db,$store,$order,$sales['callback']);
@@ -178,6 +198,15 @@ class Calls extends \Opencart\System\Engine\Model {
 					$current['reason'] = in_array($reason['action'] ?? '',Sales::REASONS,true) ? $reason['action'] : '';
 				}
 				$current['activity'] = $this->db->query("SELECT actor,action,created FROM {$marks}_activity WHERE $key ORDER BY id DESC LIMIT 50")->rows;
+				if (!empty($sales['mailbox'])) {
+					$mail = $this->db->query("SELECT 0 AS actor,IF(result='created','initial',result) AS action,mail,
+						TIMESTAMPADD(SECOND,TIMESTAMPDIFF(SECOND,NOW(),UTC_TIMESTAMP()),date_added) AS created
+						FROM $journal WHERE $key AND result IN ('created','customer','resend_customer','resend_manager')
+						ORDER BY id DESC LIMIT 50")->rows;
+					$timeline = array_merge($current['activity'],$mail);
+					usort($timeline,static fn($a,$b)=>strcmp($b['created'],$a['created']));
+					$current['activity'] = array_slice($timeline,0,50);
+				}
 			}
 			if (!empty($current['due_utc'])) $current['due'] = (new \DateTimeImmutable($current['due_utc'], $utc))->setTimezone($zone)->format('Y-m-d\TH:i');
 		}

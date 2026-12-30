@@ -3,6 +3,7 @@ namespace Opencart\System\Library\Extension\OcnQuickOrder;
 
 require_once __DIR__ . '/sales.php';
 require_once __DIR__ . '/service.php';
+require_once __DIR__ . '/outreach.php';
 
 final class Workflow {
 	public const KEY = 'module_quick_order_flow';
@@ -82,6 +83,7 @@ final class Workflow {
 
 	public static function install(object $db): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
+		Outreach::install($db);
 		$db->query("CREATE TABLE IF NOT EXISTS {$t}_handoff (
 			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,checkout_id INT UNSIGNED NULL,
 			created DATETIME NOT NULL,PRIMARY KEY(store_id,order_id),UNIQUE KEY destination(store_id,checkout_id)
@@ -111,7 +113,7 @@ final class Workflow {
 	}
 
 	public static function record(object $db, int $store, int $order, int $actor, string $action): void {
-		if (!in_array($action, ['edited','owner','open','done','declined','later','missed','urgent','normal','tel','sip','transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other','checkout','cancelled','rescheduled','synced','crm_sync','converted','escalate','follow'], true)) {
+		if (!in_array($action, ['edited','preferences','queued','stopped','accepted','failed','unknown','owner','open','done','declined','later','missed','urgent','normal','tel','sip','transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other','checkout','cancelled','rescheduled','synced','crm_sync','converted','escalate','follow'], true)) {
 			throw new \InvalidArgumentException();
 		}
 		$table = DB_PREFIX . 'ocn_quick_order_activity';
