@@ -19,9 +19,10 @@ class Calls extends \Opencart\System\Engine\Model {
 		if (!$info) throw new \InvalidArgumentException();
 		$items = $this->db->query("SELECT order_product_id,product_id,name,quantity,price,total,tax FROM {$prefix}order_product WHERE order_id=$order ORDER BY order_product_id")->rows;
 		$options = $this->db->query("SELECT order_product_id,product_option_id,product_option_value_id,name,value,type FROM {$prefix}order_option WHERE order_id=$order ORDER BY order_option_id")->rows;
-		$choices = [];
+		$choices = $ids = [];
 		foreach ($options as $option) {
 			if (in_array($option['type'], ['select','radio','checkbox'], true)) {
+				$ids[$option['order_product_id']][] = (int)$option['product_option_value_id'];
 				$choices[$option['order_product_id']][] = $option['name'] . ' — ' . $option['value'];
 			}
 		}
@@ -29,11 +30,31 @@ class Calls extends \Opencart\System\Engine\Model {
 		$lines = [];
 		foreach ($items as $item) {
 			$lines[] = [
+				'product' => (int)$item['product_id'], 'values' => $ids[$item['order_product_id']] ?? [],
 				'name' => $item['name'], 'quantity' => $item['quantity'],
 				'price' => $money($item['price']), 'options' => $choices[$item['order_product_id']] ?? []
 			];
 		}
-		return ['lines' => $lines, 'order_total' => $money($info['total']), 'snapshot' => hash('sha256', serialize([$info, $items, $options]))];
+		$last = $this->db->query("SELECT MAX(activity_id) AS last_edit FROM {$prefix}ocn_quick_order_edit WHERE store_id=$store AND order_id=$order")->row;
+		return ['lines' => $lines, 'order_total' => $money($info['total']), 'snapshot' => hash('sha256', serialize([$info, $items, $options, $last]))];
+	}
+
+	// Keep only item IDs, selected value IDs and monetary amounts. Never copy free text or files.
+	public function recordEdit(int $store, int $order, int $actor, array $before): void {
+		$describe = static function(array $review): string {
+			$lines = [];
+			foreach ($review['lines'] as $line) {
+				$variants = $line['values'] ? ' ['.implode(', ', $line['values']).']' : '';
+				$lines[] = '#'.$line['product'].$variants.' × '.(int)$line['quantity'].' @ '.$line['price'];
+			}
+			return implode(', ', $lines).' · '.$review['order_total'];
+		};
+		$previous = $this->db->escape($describe($before));
+		$updated = $this->db->escape($describe($this->review($store,$order)));
+		Workflow::record($this->db,$store,$order,$actor,'edited');
+		$activity = (int)$this->db->getLastId();
+		$this->db->query("INSERT INTO ".DB_PREFIX."ocn_quick_order_edit SET activity_id=$activity,store_id=$store,order_id=$order,
+			previous='$previous',updated='$updated'");
 	}
 
 	// Validate the actual lines produced by OpenCart, including aggregate stock across options.
@@ -197,7 +218,10 @@ class Calls extends \Opencart\System\Engine\Model {
 					$reason = $this->db->query("SELECT action FROM {$marks}_activity WHERE $key AND action IN ('price','delivery','changed','other','declined') ORDER BY id DESC LIMIT 1")->row;
 					$current['reason'] = in_array($reason['action'] ?? '',Sales::REASONS,true) ? $reason['action'] : '';
 				}
-				$current['activity'] = $this->db->query("SELECT actor,action,created FROM {$marks}_activity WHERE $key ORDER BY id DESC LIMIT 50")->rows;
+				$details = !empty($sales['inline']) ? ',e.previous,e.updated' : '';
+				$edits = $details ? " LEFT JOIN {$marks}_edit e ON e.activity_id=a.id AND e.store_id=a.store_id AND e.order_id=a.order_id" : '';
+				$current['activity'] = $this->db->query("SELECT a.actor,a.action,a.created$details FROM {$marks}_activity a$edits
+					WHERE a.store_id=$store AND a.order_id=$order ORDER BY a.id DESC LIMIT 50")->rows;
 				if (!empty($sales['mailbox'])) {
 					$mail = $this->db->query("SELECT 0 AS actor,IF(result='created','initial',result) AS action,mail,
 						TIMESTAMPADD(SECOND,TIMESTAMPDIFF(SECOND,NOW(),UTC_TIMESTAMP()),date_added) AS created

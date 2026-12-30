@@ -52,6 +52,12 @@
       const li = document.createElement('li')
       li.textContent = [entry.created + ' UTC', Number(entry.actor) ? managers[entry.actor] || '#' + entry.actor : '',
           actions.get(entry.action), entry.mail ? actions.get('mail_' + entry.mail) : ''].filter(Boolean).join(' · ')
+      if (entry.action === 'edited' && entry.previous && entry.updated) {
+        const change = document.createElement('div')
+        change.className = 'small text-break'
+        change.textContent = entry.previous + ' → ' + entry.updated
+        li.append(change)
+      }
       list.append(li)
     }
   }

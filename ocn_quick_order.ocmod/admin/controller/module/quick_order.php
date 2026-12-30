@@ -443,7 +443,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$row = \Opencart\System\Library\Extension\OcnQuickOrder\Service::pending($this->db,$id,$order,$status);
 			$key = "store_id=$id AND order_id=$order";
 			$t = DB_PREFIX . 'ocn_quick_order';
-			if (!hash_equals($calls->review($id,$order)['snapshot'],$this->request->post['qo_snapshot'] ?? '')
+			$before = $calls->review($id,$order);
+			if (!hash_equals($before['snapshot'],$this->request->post['qo_snapshot'] ?? '')
 				|| (string)(int)$row['revision'] !== ($this->request->post['qo_revision'] ?? '')
 				|| $this->db->query("SELECT 1 FROM {$t}_link WHERE $key AND purpose IN ('attempt','draft') AND expires>UTC_TIMESTAMP() FOR UPDATE")->num_rows) throw new \DomainException();
 			unset($this->request->post['qo_snapshot'],$this->request->post['qo_revision']);
@@ -458,7 +459,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$calls->verifyItems($order,$this->request->post['product'] ?? []);
 			$this->db->query("DELETE FROM {$t}_link WHERE $key");
 			(new \Opencart\System\Library\Extension\OcnQuickOrder\Outreach($this->db,$id))->stop($order,(int)$this->user->getId());
-			Workflow::record($this->db,$id,$order,(int)$this->user->getId(),'edited');
+			$calls->recordEdit($id,$order,(int)$this->user->getId(),$before);
 			$this->db->query('COMMIT');
 		} catch (\Throwable) {
 			$this->db->query('ROLLBACK');

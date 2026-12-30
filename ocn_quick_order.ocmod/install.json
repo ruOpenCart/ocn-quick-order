@@ -3,7 +3,7 @@
   "description": "Кнопка «Купить в один клик»: заказ одного товара с выбранными опциями по имени и телефону, подтверждает менеджер. Работает со штатной темой и с AI Simple, без jQuery.",
   "code": "ocn_quick_order",
   "version": "1.22.0",
-  "ocn_schema": {"format": 1, "from": ["1.20.0"], "tables": []},
+  "ocn_schema": {"format": 1, "from": ["1.21.0"], "tables": []},
   "author": "OCN",
   "link": "https://github.com/ruOpenCart/ocn-quick-order",
   "compatibility": {
@@ -13,8 +13,8 @@
   },
   "ocn": {
     "notice": {
-      "ru-ru": "Очистка диагностики удаляет только события заявок. Удаление модуля с включённой очисткой удалит отметки быстрых заказов, назначения, заметки, напоминания, метки UTM, одноразовые ссылки, связи с заказами после перехода к оформлению, очередь отправок и связи с согласиями во всех магазинах.",
-      "en-gb": "Clearing diagnostics removes only submission events. Uninstalling with cleanup enabled removes quick order badges, assignments, notes, reminders, UTM tags, single-use links, checkout order references, delivery jobs and consent links across all stores."
+      "ru-ru": "Очистка диагностики удаляет только события заявок. Удаление модуля с включённой очисткой удалит отметки быстрых заказов, назначения, заметки, напоминания, метки UTM, одноразовые ссылки, связи с заказами после перехода к оформлению, историю редактирования, разрешения на письма, очередь отправок и связи с согласиями во всех магазинах.",
+      "en-gb": "Clearing diagnostics removes only submission events. Uninstalling with cleanup enabled removes quick order badges, assignments, notes, reminders, UTM tags, single-use links, checkout order references, edit history, email permissions, delivery jobs and consent links across all stores."
     },
     "release": {
       "repository": "ruOpenCart/ocn-quick-order",

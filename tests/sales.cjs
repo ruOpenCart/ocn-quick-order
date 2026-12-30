@@ -30,7 +30,12 @@ $_ = [];
 require "$root/catalog/language/$lang/module/quick_order.php";
 $customer = $twig->render('catalog/view/template/module/quick_order_customer.twig',['base'=>'/','purpose'=>'confirm']+$_);
 $checkout = $twig->render('catalog/view/template/module/quick_order_customer.twig',['base'=>'/','purpose'=>'checkout']+$_);
-echo json_encode(compact('customer','desk','checkout'),JSON_THROW_ON_ERROR);
+$labels=[];
+foreach (['preferences','letters','offers','apply'] as $key) $labels[$key]=$_['service_'.$key];
+$account=$twig->render('catalog/view/template/module/quick_order_account.twig',[
+ 'mail'=>true,'marketing'=>true,'permissions'=>['service_mail'=>1,'marketing'=>0],
+ 'rows'=>[['order_id'=>42]],'labels'=>$labels,'csrf'=>'test','url'=>'/manage']);
+echo json_encode(compact('account','customer','desk','checkout'),JSON_THROW_ON_ERROR);
 `
 const read = p=>fs.readFileSync(p,'utf8')
 const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/stylesheet/'+k+'.css')).join('\n')
@@ -48,7 +53,7 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
     const url = new URL(r.request().url())
     if(url.hostname!=='store.invalid') return r.abort()
     if(url.pathname==='/calls') return r.fulfill({json:{current:{
-      payment_status:'Processing',dispatches:[{id:1,kind:'note',state:'queued',available:'2030-01-01'}],in_checkout:true,editable:true,snapshot,order_total:'30 USD',lines:[{name:'Demo',quantity:2,price:'15 USD',options:['Size — <XL>']}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
+      payment_status:'Processing',dispatches:[{id:1,kind:'note',state:'queued',available:'2030-01-01'}],in_checkout:true,editable:true,snapshot,order_total:'30 USD',lines:[{name:'Demo',quantity:2,price:'15 USD',options:['Size — <XL>']}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[{action:'edited',actor:1,previous:'#40 × 1',updated:'#40 × 2',created:'2030-01-01'}],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
       related:[{order_id:41,date_added:'2026-12-28',outcome:'open'}]},managers:{1:'Demo'}}})
     if(url.pathname.endsWith('.js')){
      const side=url.pathname.endsWith('desk.js')?'admin':'catalog'
@@ -57,6 +62,7 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
     if(url.pathname==='/order')return r.fulfill({contentType:'text/html',body:'<main>Native order</main>'})
     if(url.pathname==='/desk')return r.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><style>'+css+'</style>'+pages.desk})
     if(url.pathname==='/checkout')return r.fulfill({contentType:'text/html',body:pages.checkout})
+    if(url.pathname==='/account')return r.fulfill({contentType:'text/html',body:pages.account})
     if(url.pathname==='/customer')return r.fulfill({contentType:'text/html',body:pages.customer})
     return r.abort()
    })
@@ -83,6 +89,7 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
    assert.equal(await page.getAttribute('[data-modify]','href'),'/order?id=42#order-product')
    assert.equal(await page.textContent('[data-order-lines]'),'Demo × 2 · 15 USDSize — <XL>')
    assert.equal(await page.textContent('[data-payment-status]'),'Processing')
+   assert.match(await page.textContent('[data-log]'),/#40 × 1 → #40 × 2/)
    assert.match(await page.textContent('[data-queue]'),/2030-01-01/)
    assert.equal(await page.getAttribute('progress','value'),'50')
    assert.equal(await page.textContent('[data-stored]'),'30 USD')
@@ -122,6 +129,11 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
    assert(!await page.locator('form').evaluate(form=>form.checkValidity()))
    await page.check('[name=accept]')
    assert(await page.locator('form').evaluate(form=>form.checkValidity()))
+   await page.goto('https://store.invalid/account')
+   assert(await page.isChecked('[name=service_mail]'))
+   assert(!await page.isChecked('[name=marketing]'))
+   assert.equal(await page.inputValue('[name=order]'),'42')
+   assert.equal(await page.inputValue('[name=csrf]'),'test')
    assert.deepEqual(errors,[])
    console.log(lang,'desk, related, chat, reason, link and customer form OK')
    await page.close()

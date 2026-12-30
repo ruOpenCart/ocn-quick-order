@@ -19,7 +19,7 @@ $r->set('db', $db);
 $editor = new Editor($r);
 $meta = json_decode(file_get_contents("$package/install.json"), true, 512, JSON_THROW_ON_ERROR);
 $schema = new Schema($db);
-verify($schema->plan($meta['code'], '1.20.0', $meta) === [], '1.21 update keeps journal and source unchanged');
+verify($schema->plan($meta['code'], '1.21.0', $meta) === [], '1.22 updater preserves existing tables before editor setup');
 $analytics = json_decode(file_get_contents(__DIR__ . '/schema-1.15.0.json'), true, 512, JSON_THROW_ON_ERROR);
 $meta = json_decode(file_get_contents(__DIR__ . '/schema-1.7.0.json'), true, 512, JSON_THROW_ON_ERROR);
 foreach ($meta['ocn_schema']['from'] as $from) {

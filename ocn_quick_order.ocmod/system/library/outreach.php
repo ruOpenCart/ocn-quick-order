@@ -86,6 +86,7 @@ final class Outreach {
 			LEFT JOIN {$t}_call c USING(store_id,order_id) LEFT JOIN {$t}_handoff h USING(store_id,order_id)
 			LEFT JOIN `{$p}order` d ON d.store_id=o.store_id AND d.order_id=h.checkout_id
 			WHERE o.store_id=$this->store AND o.order_id=$order")->row;
+		$row['outcome'] = $row['outcome'] ?? 'open';
 		$customer = (int)($row['customer_id'] ?? 0);
 		if (!$customer || $row['outcome']==='declined') throw new \DomainException();
 		if ($kind==='offer') {
@@ -103,7 +104,7 @@ final class Outreach {
 	private function signature(array $row,array $permit,array $sales,string $kind,int $slot): string {
 		$template = $kind==='payment' ? '' : ($sales['templates'][$slot] ?? '');
 		if ($kind!=='payment' && $template==='') throw new \DomainException();
-		return hash('sha256',serialize([$row,$permit['recipient'],$template,$kind==='step' ? [$sales['rules'],$sales['delays']] : []]));
+		return hash('sha256',serialize([$row,$permit['recipient'],$template,$kind==='step' ? [$sales['rules'],$sales['delays'],$sales['templates']] : []]));
 	}
 
 	public function schedule(int $order,int $actor,array $sales,string $kind,int $slot,int $delay,string $once=''): void {
@@ -121,6 +122,8 @@ final class Outreach {
 	public function run(array $sales,callable $deliver): void {
 		$t = $this->t;
 		$store = $this->store;
+		$this->db->query("UPDATE {$t}_dispatch SET state='stopped',updated=UTC_TIMESTAMP()
+			WHERE store_id=$store AND state='queued' AND available<UTC_TIMESTAMP()-INTERVAL 1 DAY");
 		$this->db->query("UPDATE {$t}_dispatch SET state='unknown',updated=UTC_TIMESTAMP()
 			WHERE store_id=$store AND state='sending' AND updated<UTC_TIMESTAMP()-INTERVAL 15 MINUTE");
 		$jobs = $this->db->query("SELECT id,order_id,customer_id FROM {$t}_dispatch WHERE store_id=$store
@@ -144,6 +147,8 @@ final class Outreach {
 				$slot = (int)$item['slot'];
 				[$owner,$permit,$row] = $this->target($order,$kind,$sales);
 				if ($owner!==$customer || !hash_equals($item['fingerprint'],$this->signature($row,$permit,$sales,$kind,$slot))) throw new \DomainException();
+				if ($kind==='remind' && $this->db->query("SELECT 1 FROM {$t}_link WHERE store_id=$store AND order_id=$order
+					AND purpose IN ('attempt','draft','checkout') AND expires>UTC_TIMESTAMP()")->num_rows) throw new \DomainException();
 				$wait = in_array($kind,['offer','remind','step'],true) ? 1440 : 30;
 				if ($permit['last_sent'] && strtotime($permit['last_sent'].' UTC')>time()-60*$wait) {
 					if ($kind!=='step') throw new \DomainException();

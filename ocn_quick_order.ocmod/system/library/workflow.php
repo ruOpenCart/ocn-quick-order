@@ -84,6 +84,10 @@ final class Workflow {
 	public static function install(object $db): void {
 		$t = DB_PREFIX . 'ocn_quick_order';
 		Outreach::install($db);
+		$db->query("CREATE TABLE IF NOT EXISTS {$t}_edit (
+			activity_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,
+			previous MEDIUMTEXT NOT NULL, updated MEDIUMTEXT NOT NULL, KEY by_order(store_id,order_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 		$db->query("CREATE TABLE IF NOT EXISTS {$t}_handoff (
 			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,checkout_id INT UNSIGNED NULL,
 			created DATETIME NOT NULL,PRIMARY KEY(store_id,order_id),UNIQUE KEY destination(store_id,checkout_id)

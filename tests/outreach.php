@@ -76,6 +76,7 @@ $queue->stop(71,1,(int)reset($jobs)['id']);
 verify(!$steps(),'cancel stops remaining chain');
 $reset();
 $denied(fn()=>$queue->schedule(71,1,$opts,'remind',0,0),'no reminder before checkout');
+$db->query("DELETE FROM oc_ocn_quick_order_link WHERE order_id=71");
 Workflow::record($db,0,71,0,'checkout');
 $queue->schedule(71,1,$opts,'remind',0,120,'checkout-reminder');
 $queue->run($opts,$send);
@@ -84,3 +85,6 @@ $db->query("UPDATE oc_ocn_quick_order_dispatch SET available=UTC_TIMESTAMP() WHE
 $queue->run($opts,function(){throw new RuntimeException();});
 $queue->run($opts,$send);
 verify(count($sent)===4 && $queue->history(71)[0]['state']==='unknown','no retry after ambiguous transport result');
+
+Workflow::install($db);
+verify($queue->permissions(7)['marketing']==0 && $queue->history(71)[0]['state']==='unknown','repeat setup preserves email preferences and dispatches');
