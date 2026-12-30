@@ -33,3 +33,14 @@ $commerce->watch(7,40,'qa@example.test',true);
 $commerce->notify($deliver);
 $commerce->notify($deliver);
 verify($sent===1,'one restock alert after two cron runs');
+
+$db->query("UPDATE oc_order SET telephone='1111111111' WHERE order_id IN (181,182)");
+$db->query("UPDATE oc_order SET customer_id=0 WHERE order_id=182");
+$card = $commerce->client(181,[5],['memo'=>'Demo','tags'=>'VIP, VIP','client_rev'=>'0','person'=>'7']);
+verify($card['tags']==='VIP' && in_array(182,$card['matches']) && !in_array(182,array_column($card['history'],'order_id')),'shared phone is not identity');
+verify(empty($commerce->client(182,[5],[])['memo']),'guest does not inherit account notes');
+try { $commerce->client(181,[5],['memo'=>'Stale','tags'=>'','client_rev'=>'2','person'=>'7']); verify(false,'stale profile'); }
+catch (DomainException) { verify(true,'stale profile rejected'); }
+$db->query("UPDATE oc_ocn_quick_order_client SET updated=UTC_TIMESTAMP()-INTERVAL 91 DAY");
+$commerce->expire(17);
+verify(empty($commerce->client(181,[5],[])['memo']),'90 day profile retention');

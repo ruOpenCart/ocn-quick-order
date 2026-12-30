@@ -287,7 +287,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 		$id = $this->storeId();
 		$token = $this->session->data['user_token'] ?? '';
 		if ($id < 0 || !$token || ($this->request->get['user_token'] ?? '') !== $token
-			|| !$this->user->hasPermission('access', self::ROUTE) || !$this->user->hasPermission('modify', self::ROUTE)
+			|| !$this->user->hasPermission('access', self::ROUTE)
 			|| !$this->user->hasPermission('access','sale/order')) {
 			$this->response->setOutput($this->language->get('error_permission'));
 			return;
@@ -310,7 +310,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$data = $this->model_extension_ocn_quick_order_desk->listing($id, $this->request->get, $completed, $zone,$sales);
 			$sales['checkout'] = $sales['checkout'] || $sales['payment'];
 			$data['sales'] = $sales;
-			$data['can_edit_order'] = ($sales['editor'] || $sales['inline']) && $this->user->hasPermission('modify','sale/order');
+			$data['readonly'] = !$this->user->hasPermission('modify',self::ROUTE);
+			$data['no_mail'] = $data['readonly'] || !$this->user->hasPermission('modify','marketing/contact') || !$this->user->hasPermission('modify','sale/order');
+			$data['can_edit_order'] = !$data['readonly'] && ($sales['editor'] || $sales['inline']) && $this->user->hasPermission('modify','sale/order');
 			if ($sales['monitor']) {
 				$this->load->model('setting/cron');
 				$data['timer'] = $this->model_setting_cron->getCronByCode('ocn_quick_order');
@@ -472,7 +474,8 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	}
 
 	public function calls(): void {
-		if (!$this->allowed(true)) return;
+		$write = array_diff(array_keys($this->request->post),['order','desk','page','phone']);
+		if (!$this->allowed(true,(bool)$write)) return;
 		try {
 			$id = $this->storeId();
 			if ($id < 0 || !isset($this->request->get['store_id']) || !$this->user->hasPermission('access', 'sale/order')) {
@@ -487,7 +490,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			$flow['sales']['completed'] = (array)($this->model_setting_setting->getSetting('config',$id)['config_complete_status'] ?? $this->config->get('config_complete_status'));
 			$flow['sales']['checkout'] = $flow['sales']['checkout'] || $flow['sales']['payment'];
 			$flow['sales']['language_id'] = (int)$this->config->get('config_language_id');
-			if (isset($this->request->post['dispatch']) && !$can_modify) throw new \InvalidArgumentException();
+			if (isset($this->request->post['dispatch']) && (!$can_modify || !$this->user->hasPermission('modify','marketing/contact'))) throw new \InvalidArgumentException();
 			$flow['sales']['inline'] = $flow['sales']['inline'] && $can_modify;
 			$flow['sales']['editor'] = ($flow['sales']['editor'] || $flow['sales']['inline']) && $can_modify;
 			$flow['sales']['callback'] = (int)$this->model_setting_setting->getValue('module_quick_order_order_status_id',$id);

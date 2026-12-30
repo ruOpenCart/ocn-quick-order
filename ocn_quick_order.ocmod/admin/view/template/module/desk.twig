@@ -1,12 +1,13 @@
 {{ header }}{{ column_left }}
 <div id="content">
   {{ ocn_notice }}
-  <main class="container-fluid py-3" id="qo-desk" data-key="{{ actor }}-{{ store_id }}" data-move-confirm="{{ desk_move_confirm|e }}" data-work="{{ work|e }}" data-calls="{{ calls|e }}" data-failed="{{ error_call|e }}" data-confirm="{{ confirm_batch|e }}" data-retry="{{ confirm_retry|e }}">
+  <main class="container-fluid py-3" id="qo-desk" data-readonly="{{ readonly ? 1 : 0 }}" data-no-mail="{{ no_mail ? 1 : 0 }}" data-key="{{ actor }}-{{ store_id }}" data-move-confirm="{{ desk_move_confirm|e }}" data-work="{{ work|e }}" data-calls="{{ calls|e }}" data-failed="{{ error_call|e }}" data-confirm="{{ confirm_batch|e }}" data-retry="{{ confirm_retry|e }}">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
       <h1 class="mb-0">{{ text_desk }} <span class="badge text-bg-light">{{ total }}</span></h1>
       <a href="{{ back }}" class="btn btn-light">{{ heading_title }}</a>
     </div>
     <div class="alert alert-danger" role="alert" hidden></div>
+    {% if readonly %}<div role="status">{{ desk_read_only }}</div>{% endif %}
     {% if responseStats %}
       <div class="alert alert-info">
         {{ desk_snapshot }} · {{ desk_unanswered }} <strong>{{ responseStats.waiting }}</strong>
@@ -247,6 +248,17 @@
                 <button type="button" class="btn btn-outline-primary mb-2" data-dispatch="offer">{{ service_offer }}</button>{% endif %}
             {% endif %}
             <ul data-queue="{{ service_stop|e }}" aria-live="polite"></ul>
+          </details>
+        {% endif %}
+        {% if sales.client %}
+          <details class="mb-3" data-card>
+            <summary>{{ desk_client }}</summary>
+            <p data-segment data-first="{{ desk_first_client|e }}" data-repeat="{{ desk_repeat_client|e }}" data-guest="{{ desk_guest|e }}"></p>
+            <ol data-history></ol>
+            <p data-matches data-title="{{ desk_duplicates|e }}"></p>
+            <label class="d-block">{{ desk_tags }}<input class="form-control" maxlength="255" data-tags/></label>
+            <label class="d-block">{{ desk_memo }}<textarea class="form-control" maxlength="1000" data-memo></textarea></label>
+            {% if not readonly %}<button type="button" class="btn btn-primary" data-save-card>{{ button_save }}</button>{% endif %}
           </details>
         {% endif %}
         <template data-actions>

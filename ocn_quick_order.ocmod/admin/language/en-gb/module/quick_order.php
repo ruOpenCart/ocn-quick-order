@@ -580,3 +580,14 @@ $_['service_delivery'] = 'Shipping and payment preferences';
 
 $_['service_reserve'] = 'Reserve stock for 30 minutes';
 $_['service_waitlist'] = 'Restock alerts for signed-in customers';
+
+$_['service_client'] = 'Customer history, segments and notes';
+
+$_['desk_client'] = 'Customer history';
+$_['desk_guest'] = 'Guest · this request only';
+$_['desk_repeat_client'] = 'Repeat customer';
+$_['desk_first_client'] = 'Fewer than two completed purchases';
+$_['desk_duplicates'] = 'Phone matches in other accounts or guest orders. Review manually';
+$_['desk_tags'] = 'Comma-separated tags';
+$_['desk_memo'] = 'Note for 90 days';
+$_['desk_read_only'] = 'Read only';

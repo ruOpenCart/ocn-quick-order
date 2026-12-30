@@ -7,6 +7,11 @@
   const all = batch.querySelector('[data-all]')
   const checks = [...batch.querySelectorAll('tbody input[type=checkbox]')]
   const labels = desk.dataset
+  if (labels.noMail === '1') desk.querySelectorAll('[data-dispatch]').forEach(el => el.disabled = true)
+  if (labels.readonly === '1') {
+    desk.querySelectorAll('[data-batch] input,[data-batch] select,[data-batch] button[type=submit],dialog input,dialog textarea,dialog select,dialog button[type=submit]').forEach(el => el.disabled = true)
+    batch.querySelector('[data-all]').disabled = true
+  }
   let busy = false
   let revision, order
 
@@ -188,6 +193,26 @@
           history(data.current, data.managers)
         })
       }
+    }
+    const card = dialog.querySelector('[data-card]')
+    if (card && item.client) {
+      const {history, count, person, matches, revision = 0, tags = '', memo = ''} = item.client
+      const segment = card.querySelector('[data-segment]')
+      segment.textContent = segment.dataset[person < 0 ? 'guest' : count > 1 ? 'repeat' : 'first']
+      card.querySelector('[data-history]').replaceChildren(...history.map(row => {
+        const li = document.createElement('li')
+        li.textContent = '#' + row.order_id + ' · ' + row.date_added + ' · ' + row.amount + ' ' + row.currency_code
+        return li
+      }))
+      const duplicates = card.querySelector('[data-matches]')
+      duplicates.textContent = matches.length ? duplicates.dataset.title + ' · #' + matches.join(', #') : ''
+      const editor = card.querySelector('[data-memo]')
+      const labelsInput = card.querySelector('[data-tags]')
+      editor.value = memo
+      labelsInput.value = tags
+      const save = card.querySelector('[data-save-card]')
+      if (save) save.onclick = () => request(labels.calls, new URLSearchParams({desk:'1', order, person,
+        memo:editor.value, tags:labelsInput.value, client_rev:revision}), refresh)
     }
     const list = dialog.querySelector('[data-related]')
     if (list) {
@@ -371,7 +396,12 @@
   batch.onsubmit = event => {
     event.preventDefault()
     const count = checks.filter(input => input.checked).length
-    if (count && confirm(labels.confirm + ' (' + count + ')')) request(labels.work, new FormData(batch), refresh)
+    if (!count || labels.readonly === '1') return
+    const data = new FormData(batch)
+    const preview = checks.filter(input => input.checked).map(input => '#' + input.name.match(/\d+/)[0])
+    const action = batch.elements.action
+    const owner = action.value === 'owner' ? batch.elements.owner.selectedOptions[0].textContent : ''
+    if (confirm([labels.confirm, action.selectedOptions[0].textContent + ' ' + owner, preview.join(', ')].join('\n'))) request(labels.work, data, refresh)
   }
   for (const btn of desk.querySelectorAll('[data-sync]')) {
     btn.onclick = () => { if (confirm(btn.dataset.warning)) request(labels.work, new URLSearchParams({sync:btn.dataset.sync}), refresh) }

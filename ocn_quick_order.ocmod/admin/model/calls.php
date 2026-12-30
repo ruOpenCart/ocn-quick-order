@@ -168,6 +168,9 @@ class Calls extends \Opencart\System\Engine\Model {
 					$current['tel'] = 'tel:' . $number;
 					if (filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)) $current['sip'] = 'sip:' . $number . '@' . $domain;
 				}
+				if (!empty($sales['client'])) {
+					$current['client'] = (new Commerce($this->db,$store))->client($order,$sales['completed'] ?? [],$post);
+				}
 				if (!empty($sales['profile'])) {
 					$digits = ltrim($number,'+');
 					if (isset($post['phone'])) {

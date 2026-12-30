@@ -9,6 +9,11 @@ final class Commerce {
 
 	public static function install(object $db): void {
 		$t = DB_PREFIX.'ocn_quick_order';
+		$db->query("CREATE TABLE IF NOT EXISTS {$t}_client (
+			store_id INT UNSIGNED NOT NULL,person BIGINT NOT NULL,revision INT UNSIGNED NOT NULL,
+			tags VARCHAR(255) NOT NULL,memo VARCHAR(1000) NOT NULL,updated DATETIME NOT NULL,
+			PRIMARY KEY(store_id,person),KEY cleanup(store_id,updated)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 		$db->query("CREATE TABLE IF NOT EXISTS {$t}_hold (
 			store_id INT UNSIGNED NOT NULL,order_id INT UNSIGNED NOT NULL,variant TINYINT NOT NULL,
 			item INT UNSIGNED NOT NULL,qty INT UNSIGNED NOT NULL,expires DATETIME NOT NULL,
@@ -73,7 +78,42 @@ final class Commerce {
 		}
 	}
 
+	public function client(int $order,array $completed,array $post): array {
+		$db = $this->db;
+		$o = DB_PREFIX.'order';
+		$t = $this->t.'_client';
+		$store = $this->store;
+		$identity = $db->query("SELECT customer_id,telephone FROM `$o` WHERE store_id=$store AND order_id=$order")->row;
+		if (!$identity) throw new \DomainException();
+		$customer = (int)$identity['customer_id'];
+		$person = $customer ?: -$order;
+		$key = "store_id=$store AND person=$person";
+		$filter = $customer ? "customer_id=$customer" : "order_id=$order";
+		if (isset($post['memo'])) {
+			$memo = trim($post['memo']);
+			$tags = implode(', ',array_unique(array_filter(array_map('trim',explode(',',$post['tags'])),'strlen')));
+			if (mb_strlen($memo)>1000 || mb_strlen($tags)>255 || preg_match('/[\x00<>]/',$memo.$tags)
+				|| !ctype_digit($post['client_rev'] ?? '') || (string)$person!==($post['person'] ?? '')) throw new \DomainException();
+			$rev = (int)$post['client_rev'];
+			$set = "memo='".$db->escape($memo)."',tags='".$db->escape($tags)."',updated=UTC_TIMESTAMP()";
+			if ($rev) $db->query("UPDATE $t SET $set,revision=revision+1 WHERE $key AND revision=$rev");
+			else $db->query("INSERT INTO $t SET store_id=$store,person=$person,revision=1,$set");
+			if ($db->countAffected()!==1) throw new \DomainException();
+		}
+		$card = $db->query("SELECT memo,tags,revision FROM $t WHERE $key AND updated>UTC_TIMESTAMP()-INTERVAL 90 DAY")->row;
+		$paid = implode(',',array_filter(array_map('intval',$completed))) ?: '-1';
+		$where = "FROM `$o` o WHERE store_id=$store AND $filter AND order_status_id>0 AND NOT EXISTS
+			(SELECT 1 FROM {$this->t}_handoff h WHERE h.store_id=o.store_id AND h.order_id=o.order_id)";
+		$count = (int)$db->query("SELECT COUNT(*) AS n $where AND order_status_id IN ($paid)")->row['n'];
+		$history = $db->query("SELECT order_id,date_added,ROUND(total*currency_value,4) AS amount,currency_code $where ORDER BY order_id DESC LIMIT 50")->rows;
+		$digits = preg_replace('/\D/','',$identity['telephone'] ?? '');
+		$matches = strlen($digits)<7 ? [] : array_column($db->query("SELECT order_id FROM `$o` WHERE store_id=$store AND order_id<>$order
+			AND (customer_id<>$customer OR customer_id=0) AND REGEXP_REPLACE(telephone,'[^0-9]','')='$digits' ORDER BY order_id DESC LIMIT 10")->rows,'order_id');
+		return $card + compact('person','count','history','matches');
+	}
+
 	public function expire(int $status): void {
+		$this->db->query("DELETE FROM {$this->t}_client WHERE store_id=$this->store AND updated<=UTC_TIMESTAMP()-INTERVAL 90 DAY");
 		$o = DB_PREFIX.'order';
 		foreach ($this->db->query("SELECT DISTINCT h.order_id FROM {$this->t}_hold h LEFT JOIN `$o` o USING(store_id,order_id)
 			WHERE h.store_id=$this->store AND (h.expires<=UTC_TIMESTAMP() OR o.order_id IS NULL OR o.order_status_id<>$status) LIMIT 100")->rows as $row) {
