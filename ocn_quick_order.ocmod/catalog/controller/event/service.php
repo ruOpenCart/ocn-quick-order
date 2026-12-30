@@ -17,8 +17,26 @@ class Service extends \Opencart\System\Engine\Controller {
 		sort($session['items']);
 		if (!$items || $items!==$session['items'] || $session['until']<time()) return;
 		$id = (int)$session['order'];
-		$this->db->query("UPDATE " . DB_PREFIX . "ocn_quick_order_handoff SET checkout_id=$dest
-			WHERE store_id=$store AND order_id=$id AND checkout_id IS NULL");
+		$attempt = $session['attempt'] ?? '';
+		if (!preg_match('/^[a-f0-9]{64}$/D',$attempt)) return;
+		$digest = Operations::draft($store,$dest);
+		$this->db->query("UPDATE " . DB_PREFIX . "ocn_quick_order_link SET purpose='draft',digest='$digest'
+			WHERE store_id=$store AND order_id=$id AND purpose='attempt' AND digest='$attempt' AND expires>UTC_TIMESTAMP()");
+	}
+
+	public function completed(string &$route,array &$args,mixed &$output): void {
+		$dest = (int)($args[0] ?? 0);
+		$store = (int)$this->config->get('config_store_id');
+		if (!$this->config->get('module_quick_order_status') || !$dest || !$output || empty($args[1]) || (int)$args[1]===(int)$this->config->get('config_void_status_id')) return;
+		try {
+			$sales = $this->config->get('module_quick_order_sales');
+			if (empty($sales['checkout'])) return;
+			$this->load->model('checkout/order');
+			Operations::complete($this->db,$this->config,$this->model_checkout_order,$store,$dest,
+				(int)$this->config->get('module_quick_order_order_status_id'));
+		} catch (\Throwable) {
+			$this->log->write("Quick Order: unable to finalize checkout #$dest, store #$store");
+		}
 	}
 
 	public function account(string &$route,array &$data): void {

@@ -173,7 +173,7 @@
             <a class="btn btn-outline-primary" target="_blank" rel="noopener noreferrer" data-modify="{{ order_url|e }}">{{ service_edit }}</a>
           </details>
         {% endif %}
-        {% if sales.checkout %}<a hidden data-destination="{{ order_url|e }}" target="_blank" rel="noopener noreferrer">{{ service_destination }}</a>{% endif %}
+        {% if sales.checkout %}<p class="alert alert-info" hidden data-in-checkout>{{ service_pending }}</p><a hidden data-destination="{{ order_url|e }}" target="_blank" rel="noopener noreferrer">{{ service_destination }}</a>{% endif %}
         {% if sales.profile %}
           <details class="mb-2"><summary>{{ sales_profile }}</summary>
             <p class="small">{{ sales_related_help }}</p>
@@ -201,11 +201,12 @@
         {% endif %}
         <details class="mb-2"><summary>{{ desk_history }}</summary><ol class="small" data-log></ol></details>
         <template data-actions>
+          <span data-code="checkout">{{ service_started }}</span>
           {% for name in ['follow','escalate'] %}<span data-code="{{ name }}">{{ _context['job_' ~ name] }}</span>{% endfor %}
           {% for name in ['open','missed','later','done','declined'] %}<span data-code="{{ name }}">{{ _context['text_call_' ~ name] }}</span>{% endfor %}
           {% for name in ['tel','sip','urgent','normal'] %}<span data-code="{{ name }}">{{ _context['desk_' ~ name] }}</span>{% endfor %}
           {% for name in ['transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other'] %}<span data-code="{{ name }}">{{ _context['sales_' ~ name] }}</span>{% endfor %}
-          {% for name in ['checkout','cancelled','rescheduled','synced','crm_sync'] %}<span data-code="{{ name }}">{{ _context['service_' ~ name] }}</span>{% endfor %}
+          {% for name in ['converted','cancelled','rescheduled','synced','crm_sync'] %}<span data-code="{{ name }}">{{ _context['service_' ~ name] }}</span>{% endfor %}
           <span data-code="owner">{{ desk_assign }}</span>
         </template>
         <label class="d-block mb-2">{{ text_call_owner }}<select name="manager" class="form-select">

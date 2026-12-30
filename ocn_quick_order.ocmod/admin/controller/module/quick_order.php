@@ -28,6 +28,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 	// Install and editor setup share this list so existing stores acquire new events after a file update.
 	private const EVENTS = [
 		'ocn_quick_order_account' => ['catalog/view/account/order_list/before','extension/ocn_quick_order/event/service.account'],
+		'ocn_quick_order_completed' => ['catalog/model/checkout/order.addHistory/after','extension/ocn_quick_order/event/service.completed'],
 		'ocn_quick_order_handoff' => ['catalog/model/checkout/order.addOrder/after','extension/ocn_quick_order/event/service.link'],
 		'ocn_quick_order_desk' => ['admin/view/common/column_left/before','extension/ocn_quick_order/event/order.menu'],
 		'ocn_quick_order_lists' => ['catalog/controller/common/header/after', 'extension/ocn_quick_order/event/button.listing'],

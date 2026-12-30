@@ -47,7 +47,7 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
     const url = new URL(r.request().url())
     if(url.hostname!=='store.invalid') return r.abort()
     if(url.pathname==='/calls') return r.fulfill({json:{current:{
-      editable:true,lines:[{name:'Demo',quantity:2}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
+      in_checkout:true,editable:true,lines:[{name:'Demo',quantity:2}],ticket:'a'.repeat(64),revision:1,manager_id:1,activity:[],tg:'https://t.me/+12025550101',wa:'https://wa.me/12025550101',
       related:[{order_id:41,date_added:'2026-12-28',outcome:'open'}]},managers:{1:'Demo'}}})
     if(url.pathname.endsWith('.js')){
      const side=url.pathname.endsWith('desk.js')?'admin':'catalog'
@@ -76,6 +76,8 @@ const css = ['bootstrap','stylesheet'].map(k=>read(upload+'/admin/view/styleshee
    await page.waitForSelector('dialog[open]')
    for(const details of await page.locator('dialog details').all()) await details.locator('summary').click()
    assert.equal(await page.locator('[data-related] a').getAttribute('href'),'/order?id=41')
+   assert(await page.isVisible('[data-in-checkout]'))
+   assert.match(await page.innerText('[data-in-checkout]'),/Оформление не завершено|Checkout incomplete/)
    assert.equal(await page.getAttribute('[data-modify]','href'),'/order?id=42#order-product')
    assert.equal(await page.textContent('[data-order-lines]'),'Demo × 2')
    assert.equal(await page.locator('[data-issue=checkout]').count(),1)

@@ -69,7 +69,7 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 			if ((string)$revision!==($post['revision'] ?? null)) throw new DomainException();
 			if (($post['action'] ?? '')==='cancel' && ($post['ack'] ?? '')==='1') {
 				$this->load->model('checkout/order');
-				Service::close($this->db,$this->config,$this->model_checkout_order,$store,$order,$revision,false);
+				Service::close($this->db,$this->config,$this->model_checkout_order,$store,$order,$revision);
 				$action = 'cancelled';
 			} elseif (($post['action'] ?? '')==='move') {
 				$now = new \DateTimeImmutable('now',new \DateTimeZone($this->config->get('config_timezone') ?: 'UTC'));
@@ -109,8 +109,9 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 				$settings = $this->model_setting_setting->getSetting('module_quick_order',$store);
 				if (empty($settings['module_quick_order_status'])) throw new DomainException();
 				$sales = \Opencart\System\Library\Extension\OcnQuickOrder\Workflow::read($settings)['sales'];
+				$attempt = '';
 				\Opencart\System\Library\Extension\OcnQuickOrder\Sales::redeem($this->db,$store,$post['ticket'] ?? '',$purpose,$sales,
-					function(int $order) use ($purpose,$post,$store,$settings) {
+					function(int $order) use ($purpose,$post,$store,$settings,&$attempt) {
 						if ($purpose==='checkout') {
 							if (($post['accept'] ?? '')!=='1' || !empty($this->session->data['order_id'])) throw new DomainException();
 							$row = Service::pending($this->db,$store,$order,(int)$settings['module_quick_order_order_status_id']);
@@ -118,13 +119,12 @@ class QuickOrder extends \Opencart\System\Engine\Controller {
 						}
 						$this->model_extension_ocn_quick_order_module_quick_order->restoreCart($order);
 						if ($purpose==='checkout') {
-							$this->load->model('checkout/order');
-							Service::close($this->db,$this->config,$this->model_checkout_order,$store,$order,(int)$row['revision'],true);
+							$attempt = Service::begin($this->db,$store,$order);
 						}
 					},$orderId);
 				unset($this->session->data['qo_customer']);
 				if ($purpose==='checkout') {
-					$this->session->data['qo_handoff'] = ['store'=>$store,'order'=>$orderId,'until'=>time()+3600,
+					$this->session->data['qo_handoff'] = ['store'=>$store,'order'=>$orderId,'attempt'=>$attempt,'until'=>time()+3600,
 						'items'=>array_map('intval',array_column($this->cart->getProducts(),'cart_id'))];
 					unset($this->session->data['payment_methods'],$this->session->data['shipping_methods']);
 					$this->response->redirect($this->url->link('checkout/checkout','language='.$this->config->get('config_language'),true));

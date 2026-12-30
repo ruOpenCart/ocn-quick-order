@@ -63,6 +63,7 @@
     if (checkout) checkout.hidden = !item.editable
     const destination = dialog.querySelector('[data-destination]')
     if (destination) {
+      dialog.querySelector('[data-in-checkout]').hidden = !item.in_checkout
       destination.hidden = !item.checkout_id
       destination.href = destination.dataset.destination + item.checkout_id
     }

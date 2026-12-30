@@ -80,6 +80,8 @@ class Calls extends \Opencart\System\Engine\Model {
 					$current['lines'] = $this->db->query("SELECT name,quantity FROM " . DB_PREFIX . "order_product WHERE order_id=$order ORDER BY order_product_id LIMIT 50")->rows;
 				}
 				if (!empty($sales['checkout'])) {
+					$current['in_checkout'] = (bool)$this->db->query("SELECT order_id FROM {$marks}_link WHERE $key
+						AND purpose IN ('attempt','draft') AND expires>UTC_TIMESTAMP()")->num_rows;
 					$current['checkout_id'] = (int)($this->db->query("SELECT checkout_id FROM {$marks}_handoff WHERE $key")->row['checkout_id'] ?? 0);
 				}
 				$number = (string)($this->db->query("SELECT telephone FROM `$orders` WHERE $key")->row['telephone'] ?? '');

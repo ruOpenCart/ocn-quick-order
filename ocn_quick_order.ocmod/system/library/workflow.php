@@ -111,7 +111,7 @@ final class Workflow {
 	}
 
 	public static function record(object $db, int $store, int $order, int $actor, string $action): void {
-		if (!in_array($action, ['owner','open','done','declined','later','missed','urgent','normal','tel','sip','transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other','checkout','cancelled','rescheduled','synced','crm_sync','escalate','follow'], true)) {
+		if (!in_array($action, ['owner','open','done','declined','later','missed','urgent','normal','tel','sip','transfer','wa','tg','confirmed','reorder','invite','price','delivery','changed','other','checkout','cancelled','rescheduled','synced','crm_sync','converted','escalate','follow'], true)) {
 			throw new \InvalidArgumentException();
 		}
 		$table = DB_PREFIX . 'ocn_quick_order_activity';

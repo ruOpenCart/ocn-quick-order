@@ -87,11 +87,16 @@ final class Sales {
 		return $exclude && isset($on[$backup]) ? [$backup] : array_values($on);
 	}
 
+	/** Old checkout tokens must not trigger the 1.20 immediate-void path after rollback. */
+	private static function ticketDigest(string $purpose,string $token): string {
+		return hash('sha256',($purpose==='checkout' ? 'qo-checkout-v2:' : '').$token);
+	}
+
 	public static function issue(object $db,int $store,int $order,int $actor,string $purpose,array $settings): string {
 		$t = DB_PREFIX . 'ocn_quick_order';
 		if (!in_array($purpose,['confirm','reorder','checkout'],true) || empty($settings[$purpose === 'reorder' ? 'profile' : $purpose])) throw new \InvalidArgumentException();
 		$token = bin2hex(random_bytes(32));
-		$digest = hash('sha256',$token);
+		$digest = self::ticketDigest($purpose,$token);
 		$db->query("DELETE FROM {$t}_link WHERE expires<=UTC_TIMESTAMP() LIMIT 100");
 		$db->query("INSERT INTO {$t}_link SET store_id=$store,order_id=$order,purpose='$purpose',digest='$digest',expires=UTC_TIMESTAMP()+INTERVAL 30 MINUTE
 			ON DUPLICATE KEY UPDATE digest=VALUES(digest),expires=VALUES(expires)");
@@ -102,7 +107,7 @@ final class Sales {
 	public static function redeem(object $db,int $store,string $token,string $purpose,array $settings,callable $restore, int $expectedOrder): int {
 		if (!in_array($purpose,['confirm','reorder','checkout'],true) || empty($settings[$purpose === 'reorder' ? 'profile' : $purpose])
 			|| !preg_match('/^[a-f0-9]{64}$/D',$token)) throw new \InvalidArgumentException();
-		$digest = hash('sha256',$token);
+		$digest = self::ticketDigest($purpose,$token);
 		$t = DB_PREFIX . 'ocn_quick_order';
 		$o = DB_PREFIX . 'order';
 		$db->query('START TRANSACTION');
